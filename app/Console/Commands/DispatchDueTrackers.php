@@ -23,7 +23,7 @@ class DispatchDueTrackers extends Command
 
         Tracker::query()
             ->due()
-            ->whereHas('user', fn (Builder $query) => $query->whereNotNull('email_verified_at'))
+            ->whereHas('user', fn (Builder $query) => $query->whereNotNull('email_verified_at')->whereNull('suspended_at'))
             ->chunkById(100, function (Collection $trackers) use (&$count): void {
                 foreach ($trackers as $tracker) {
                     // Reserve the next slot before queueing so a slow queue never double-dispatches.

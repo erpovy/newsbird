@@ -26,6 +26,7 @@
                 @endforeach
                 @can('admin')
                     <a href="{{ route('admin.sources.index') }}" class="nav-link" @if (request()->routeIs('admin.sources.*')) aria-current="page" @endif>Kaynaklar</a>
+                    <a href="{{ route('admin.plans.index') }}" class="nav-link" @if (request()->routeIs('admin.plans.*')) aria-current="page" @endif>Fiyatlar</a>
                     <a href="{{ route('admin.users.index') }}" class="nav-link" @if (request()->routeIs('admin.users.*')) aria-current="page" @endif>Müşteriler</a>
                 @endcan
             </div>

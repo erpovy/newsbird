@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\PlanController as AdminPlanController;
 use App\Http\Controllers\Admin\SourceController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\ArticleController;
@@ -30,7 +31,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('can:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::resource('sources', SourceController::class)->only(['index', 'store', 'update', 'destroy']);
-        Route::resource('users', UserController::class)->only(['index', 'update']);
+        Route::resource('plans', AdminPlanController::class)->only(['index', 'update']);
+        Route::resource('users', UserController::class)->only(['index', 'update', 'destroy']);
+        Route::patch('users/{user}/admin', [UserController::class, 'toggleAdmin'])->name('users.admin');
+        Route::patch('users/{user}/suspension', [UserController::class, 'toggleSuspension'])->name('users.suspension');
     });
 });
 

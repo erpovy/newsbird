@@ -39,6 +39,14 @@ class Plan extends Model
     }
 
     /**
+     * @return HasMany<Subscription, $this>
+     */
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(Subscription::class);
+    }
+
+    /**
      * The plan new users are placed on.
      */
     public static function default(): ?self
