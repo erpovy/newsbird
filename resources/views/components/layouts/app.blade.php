@@ -5,7 +5,7 @@
     @include('partials.head', ['title' => $title])
 </head>
 <body>
-    @include('partials.aurora', ['dim' => true])
+    @include('partials.aurora')
     <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 btn-primary">İçeriğe geç</a>
 
     <header class="sticky top-0 z-40 px-3 pt-3 sm:px-6 sm:pt-5">
