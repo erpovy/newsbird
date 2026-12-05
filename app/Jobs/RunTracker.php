@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\Tracker;
+use App\Notifications\NewArticlesFound;
+use App\Services\NewsSearch;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+
+class RunTracker implements ShouldBeUnique, ShouldQueue
+{
+    use Queueable;
+
+    /**
+     * Minimum look-back window; overlap is harmless because articles are de-duplicated per tracker.
+     */
+    private const MIN_LOOKBACK_HOURS = 24;
+
+    public int $tries = 2;
+
+    public int $timeout = 120;
+
+    /**
+     * Create a new job instance.
+     */
+    public function __construct(public Tracker $tracker) {}
+
+    /**
+     * The unique ID of the job.
+     */
+    public function uniqueId(): string
+    {
+        return (string) $this->tracker->id;
+    }
+
+    /**
+     * Execute the job.
+     */
+    public function handle(NewsSearch $search): void
+    {
+        $tracker = $this->tracker;
+        $lookbackHours = max(self::MIN_LOOKBACK_HOURS, $tracker->interval_hours->value * 2);
+
+        $found = $search->search($tracker->query, now()->subHours($lookbackHours));
+
+        $known = $tracker->articles()
+            ->whereIn('url_hash', $found->map(fn (array $item): string => sha1($item['url'])))
+            ->pluck('url_hash')
+            ->all();
+
+        $newArticles = $found
+            ->reject(fn (array $item): bool => in_array(sha1($item['url']), $known, true))
+            ->map(fn (array $item) => $tracker->articles()->create([
+                ...$item,
+                'url_hash' => sha1($item['url']),
+            ]));
+
+        $tracker->update(['last_run_at' => now()]);
+
+        if ($newArticles->isNotEmpty() && $tracker->email_notifications) {
+            $tracker->user->notify(new NewArticlesFound($tracker, $newArticles->values()));
+        }
+    }
+}

@@ -1,0 +1,39 @@
+<?php
+
+use App\Http\Controllers\Admin\SourceController;
+use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\ArticleController;
+use App\Http\Controllers\BillingController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\IyzicoWebhookController;
+use App\Http\Controllers\PlanController;
+use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TrackerController;
+use App\Models\Plan;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', fn () => view('welcome', ['plans' => Plan::orderBy('sort_order')->get()]))->name('home');
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::resource('trackers', TrackerController::class)->only(['store', 'show', 'update', 'destroy']);
+    Route::get('/history', [ArticleController::class, 'index'])->name('articles.index');
+    Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
+    Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
+
+    Route::controller(BillingController::class)->prefix('billing')->name('billing.')->group(function () {
+        Route::get('/checkout/{plan:slug}', 'checkout')->name('checkout');
+        Route::post('/checkout/{plan:slug}', 'start')->middleware('throttle:10,1')->name('start');
+        Route::post('/upgrade/{plan:slug}', 'upgrade')->name('upgrade');
+        Route::post('/cancel', 'cancel')->name('cancel');
+    });
+
+    Route::middleware('can:admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::resource('sources', SourceController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('users', UserController::class)->only(['index', 'update']);
+    });
+});
+
+// Called by iyzico servers / the iyzico-hosted form; excluded from CSRF in bootstrap/app.php.
+Route::post('/billing/callback', [BillingController::class, 'callback'])->middleware('throttle:30,1')->name('billing.callback');
+Route::post('/webhooks/iyzico', IyzicoWebhookController::class)->middleware('throttle:120,1')->name('webhooks.iyzico');
