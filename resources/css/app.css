@@ -52,6 +52,14 @@
         height: 100%;
     }
 
+    /* App pages: darken the backdrop so dense panels stay readable over the bright streaks. */
+    .chrome-arcs--dim::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: rgb(0 0 0 / 0.6);
+    }
+
     /* No WebGL: the ring stack as a repeating radial gradient with two soft streaks. */
     .chrome-arcs--fallback canvas { display: none; }
     .chrome-arcs--fallback {
