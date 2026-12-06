@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['query', 'interval_hours', 'is_active', 'email_notifications', 'last_run_at', 'next_run_at'])]
+#[Fillable(['query', 'interval_hours', 'is_active', 'email_notifications', 'last_run_at', 'next_run_at', 'daily_brief', 'daily_brief_at'])]
 class Tracker extends Model
 {
     /** @use HasFactory<TrackerFactory> */
@@ -30,6 +30,7 @@ class Tracker extends Model
             'email_notifications' => 'boolean',
             'last_run_at' => 'datetime',
             'next_run_at' => 'datetime',
+            'daily_brief_at' => 'datetime',
         ];
     }
 

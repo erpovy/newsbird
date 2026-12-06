@@ -6,6 +6,7 @@ use App\Enums\TrackerInterval;
 use App\Http\Requests\StoreTrackerRequest;
 use App\Http\Requests\UpdateTrackerRequest;
 use App\Models\Tracker;
+use App\Services\DailyBriefing;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -29,7 +30,7 @@ class TrackerController extends Controller
     /**
      * Show a tracker's article history.
      */
-    public function show(Request $request, Tracker $tracker): View
+    public function show(Request $request, Tracker $tracker, DailyBriefing $briefing): View
     {
         Gate::authorize('view', $tracker);
 
@@ -37,6 +38,7 @@ class TrackerController extends Controller
 
         return view('trackers.show', [
             'tracker' => $tracker,
+            'showBrief' => $tracker->daily_brief !== null && $briefing->isEnabled(),
             'search' => $search,
             'allowedIntervals' => $request->user()->currentPlan()->allowedIntervals(),
             'intervals' => TrackerInterval::cases(),

@@ -16,6 +16,16 @@
                 @if ($tracker->is_active && $tracker->next_run_at) · Sonraki {{ $tracker->next_run_at->diffForHumans() }} @endif
             </p>
 
+            @if ($showBrief)
+                <section class="glass-strong mt-6 !rounded-3xl p-5" aria-labelledby="brief-heading">
+                    <div class="flex flex-wrap items-baseline justify-between gap-2">
+                        <h2 id="brief-heading" class="text-sm font-semibold text-white">Günlük özet</h2>
+                        <span class="text-xs text-white/45">{{ $tracker->daily_brief_at->diffForHumans() }} · yapay zekâ ile oluşturuldu</span>
+                    </div>
+                    <p class="mt-3 text-sm leading-relaxed whitespace-pre-line text-white/80">{{ $tracker->daily_brief }}</p>
+                </section>
+            @endif
+
             <div class="glass mt-6 p-3 sm:p-4">
                 <form method="GET" class="flex gap-2 px-1 pb-3" role="search">
                     <label for="q" class="sr-only">Bu görevin haberlerinde ara</label>

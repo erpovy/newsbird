@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\PlanController as AdminPlanController;
+use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\SourceController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\ArticleController;
@@ -35,6 +36,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::resource('users', UserController::class)->only(['index', 'update', 'destroy']);
         Route::patch('users/{user}/admin', [UserController::class, 'toggleAdmin'])->name('users.admin');
         Route::patch('users/{user}/suspension', [UserController::class, 'toggleSuspension'])->name('users.suspension');
+        Route::get('settings', [SettingController::class, 'index'])->name('settings.index');
+        Route::patch('settings/ai-brief', [SettingController::class, 'toggleBrief'])->name('settings.brief');
     });
 });
 
