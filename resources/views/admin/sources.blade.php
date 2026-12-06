@@ -1,4 +1,4 @@
-<x-layouts.app title="Kaynaklar">
+<x-layouts.admin title="Kaynaklar">
     <h1 class="text-3xl font-semibold tracking-tight text-white">Güvenilir kaynaklar</h1>
     <p class="mt-2 max-w-2xl text-sm text-white/55">Yalnızca bu listedeki alan adlarından gelen haberler kullanıcılara gösterilir. RSS adresi olan kaynaklar ayrıca doğrudan taranır.</p>
 
@@ -53,4 +53,4 @@
             </tbody>
         </table>
     </div>
-</x-layouts.app>
+</x-layouts.admin>

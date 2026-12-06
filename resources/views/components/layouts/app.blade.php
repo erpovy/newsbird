@@ -24,14 +24,12 @@
                 @foreach ($links as [$route, $label])
                     <a href="{{ route($route) }}" class="nav-link" @if (request()->routeIs($route, $route === 'dashboard' ? 'trackers.*' : '')) aria-current="page" @endif>{{ $label }}</a>
                 @endforeach
-                @can('admin')
-                    <a href="{{ route('admin.sources.index') }}" class="nav-link" @if (request()->routeIs('admin.sources.*')) aria-current="page" @endif>Kaynaklar</a>
-                    <a href="{{ route('admin.plans.index') }}" class="nav-link" @if (request()->routeIs('admin.plans.*')) aria-current="page" @endif>Fiyatlar</a>
-                    <a href="{{ route('admin.users.index') }}" class="nav-link" @if (request()->routeIs('admin.users.*')) aria-current="page" @endif>Müşteriler</a>
-                @endcan
             </div>
 
             <div class="ml-auto flex items-center gap-2">
+                @can('admin')
+                    <a href="{{ route('admin.users.index') }}" class="btn-glass btn-sm">Yönetim</a>
+                @endcan
                 <span class="hidden text-right leading-tight md:block">
                     <span class="block text-xs font-semibold text-white">{{ auth()->user()->name }}</span>
                     <span class="block text-[11px] text-white/50">{{ auth()->user()->currentPlan()->name }} plan</span>

@@ -1,4 +1,4 @@
-<x-layouts.app title="Planlar">
+<x-layouts.admin title="Planlar">
     <h1 class="text-3xl font-semibold tracking-tight text-white">Planlar ve fiyatlar</h1>
     <p class="mt-2 max-w-2xl text-sm text-white/55">
         Fiyat değişince iyzico'da yeni bir fiyat planı oluşturulur. Mevcut aboneler eski fiyattan ödemeye devam eder, yeni fiyat yeni abonelere uygulanır.
@@ -69,4 +69,4 @@
         @endforeach
     </div>
 
-</x-layouts.app>
+</x-layouts.admin>

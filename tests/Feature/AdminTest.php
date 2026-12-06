@@ -27,6 +27,14 @@ class AdminTest extends TestCase
         $this->actingAs($user)->post(route('admin.sources.store'), ['name' => 'X', 'domain' => 'x.com'])->assertForbidden();
     }
 
+    public function test_admin_link_is_shown_only_to_admins(): void
+    {
+        $adminUrl = route('admin.users.index');
+
+        $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertDontSee($adminUrl);
+        $this->actingAs(User::factory()->admin()->create())->get(route('dashboard'))->assertSee($adminUrl);
+    }
+
     public function test_admin_manages_sources(): void
     {
         $admin = User::factory()->admin()->create();

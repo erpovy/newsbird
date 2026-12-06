@@ -1,4 +1,4 @@
-<x-layouts.app title="Müşteriler">
+<x-layouts.admin title="Müşteriler">
     <h1 class="text-3xl font-semibold tracking-tight text-white">Müşteriler</h1>
 
     <form method="GET" class="glass-strong mt-6 flex gap-2 !rounded-3xl p-3" role="search">
@@ -82,4 +82,4 @@
         </table>
     </div>
     {{ $users->links() }}
-</x-layouts.app>
+</x-layouts.admin>
