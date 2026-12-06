@@ -14,7 +14,7 @@
             <span class="chip">Yönetim</span>
 
             <div class="order-3 -mx-1 flex w-full gap-1 overflow-x-auto px-1 pt-1 sm:order-none sm:ml-6 sm:w-auto sm:pt-0">
-                @foreach ([['admin.users', 'Müşteriler'], ['admin.plans', 'Fiyatlar'], ['admin.sources', 'Kaynaklar']] as [$route, $label])
+                @foreach ([['admin.users', 'Kullanıcılar'], ['admin.plans', 'Fiyatlar'], ['admin.sources', 'Kaynaklar']] as [$route, $label])
                     <a href="{{ route($route.'.index') }}" class="nav-link" @if (request()->routeIs($route.'.*')) aria-current="page" @endif>{{ $label }}</a>
                 @endforeach
             </div>

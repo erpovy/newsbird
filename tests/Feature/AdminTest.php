@@ -35,6 +35,17 @@ class AdminTest extends TestCase
         $this->actingAs(User::factory()->admin()->create())->get(route('dashboard'))->assertSee($adminUrl);
     }
 
+    public function test_admin_sees_every_registered_user(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $newcomer = User::factory()->unverified()->create();
+
+        $this->actingAs($admin)->get(route('admin.users.index'))
+            ->assertOk()
+            ->assertSee($newcomer->email)
+            ->assertSee('(2)');
+    }
+
     public function test_admin_manages_sources(): void
     {
         $admin = User::factory()->admin()->create();

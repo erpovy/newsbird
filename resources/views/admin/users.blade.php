@@ -1,5 +1,5 @@
-<x-layouts.admin title="Müşteriler">
-    <h1 class="text-3xl font-semibold tracking-tight text-white">Müşteriler</h1>
+<x-layouts.admin title="Kullanıcılar">
+    <h1 class="text-3xl font-semibold tracking-tight text-white">Kayıtlı kullanıcılar <span class="text-white/40 tabular-nums">({{ $users->total() }})</span></h1>
 
     <form method="GET" class="glass-strong mt-6 flex gap-2 !rounded-3xl p-3" role="search">
         <label for="q" class="sr-only">Ad veya e-posta ara</label>
