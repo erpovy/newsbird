@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\SourceController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\ArchiveSearchController;
+use App\Http\Controllers\ArchiveSearchPdfController;
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\DashboardController;
@@ -22,6 +23,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('trackers', TrackerController::class)->only(['store', 'show', 'update', 'destroy']);
     Route::get('/history', [ArticleController::class, 'index'])->name('articles.index');
     Route::get('/archive-search', ArchiveSearchController::class)->middleware('throttle:20,1')->name('articles.archive');
+    Route::get('/archive-search/{archiveSearch}/pdf', ArchiveSearchPdfController::class)->middleware('throttle:20,1')->name('articles.archive.pdf');
     Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
 

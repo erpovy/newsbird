@@ -37,6 +37,9 @@
                 @elseif ($current->articles()->isEmpty())
                     <p class="px-4 py-12 text-center text-sm text-white/50">Bu aralıkta haber bulunamadı.</p>
                 @else
+                    <div class="px-3 pb-3">
+                        <a href="{{ route('articles.archive.pdf', $current) }}" class="btn-glass btn-sm inline-flex">PDF indir</a>
+                    </div>
                     <ul>
                         @foreach ($current->articles() as $article)
                             @include('partials.article-row')

@@ -86,6 +86,37 @@ class ArchiveSearchTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_saved_search_downloads_as_pdf_with_clickable_links(): void
+    {
+        $user = $this->userOnPlan(true);
+        $search = ArchiveSearch::factory()->for($user)->create([
+            'query' => 'merkez bankası',
+            'results' => [[
+                'title' => 'Faiz kararı açıklandı',
+                'url' => 'https://www.aa.com.tr/faiz-karari',
+                'source_name' => 'AA',
+                'published_at' => '2024-01-15T10:00:00+03:00',
+            ]],
+        ]);
+
+        $response = $this->actingAs($user)->get(route('articles.archive.pdf', $search));
+
+        $response->assertOk()->assertHeader('content-type', 'application/pdf');
+        $this->assertStringContainsString('newsbird-merkez-bankasi-20240101-20240131.pdf', $response->headers->get('content-disposition'));
+        $this->assertStringStartsWith('%PDF', $response->getContent());
+        $this->assertStringContainsString('/URI (https://www.aa.com.tr/faiz-karari)', $response->getContent());
+    }
+
+    public function test_pdf_export_is_limited_to_own_searches_on_archive_plans(): void
+    {
+        $other = ArchiveSearch::factory()->create();
+        $this->actingAs($this->userOnPlan(true))->get(route('articles.archive.pdf', $other))->assertNotFound();
+
+        $user = $this->userOnPlan(false);
+        $own = ArchiveSearch::factory()->for($user)->create();
+        $this->actingAs($user)->get(route('articles.archive.pdf', $own))->assertForbidden();
+    }
+
     public function test_admin_toggles_archive_search_on_a_plan(): void
     {
         $plan = Plan::factory()->create(['min_interval_hours' => 6]);
