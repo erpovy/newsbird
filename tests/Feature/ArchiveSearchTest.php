@@ -135,6 +135,21 @@ class ArchiveSearchTest extends TestCase
         $this->actingAs($user)->get(route('articles.archive.pdf', $own))->assertForbidden();
     }
 
+    public function test_user_deletes_only_own_saved_searches(): void
+    {
+        $user = $this->userOnPlan(true);
+        $own = ArchiveSearch::factory()->for($user)->create();
+        $other = ArchiveSearch::factory()->create();
+
+        $this->actingAs($user)->delete(route('articles.archive.destroy', $other))->assertNotFound();
+        $this->actingAs($user)->delete(route('articles.archive.destroy', $own))
+            ->assertRedirect(route('articles.archive'))
+            ->assertSessionHas('status');
+
+        $this->assertModelMissing($own);
+        $this->assertModelExists($other);
+    }
+
     public function test_admin_toggles_archive_search_on_a_plan(): void
     {
         $plan = Plan::factory()->create(['min_interval_hours' => 6]);

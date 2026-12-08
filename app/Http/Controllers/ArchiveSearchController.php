@@ -6,6 +6,7 @@ use App\Models\ArchiveSearch;
 use App\Models\User;
 use App\Services\NewsSearch;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -37,6 +38,16 @@ class ArchiveSearchController extends Controller
             'current' => $current,
             'savedSearches' => $isAllowed ? $user->archiveSearches()->latest('updated_at')->limit(20)->get() : collect(),
         ]);
+    }
+
+    /**
+     * Delete one of the user's saved searches.
+     */
+    public function destroy(Request $request, int $archiveSearch): RedirectResponse
+    {
+        $request->user()->archiveSearches()->findOrFail($archiveSearch)->delete();
+
+        return to_route('articles.archive')->with('status', 'Kayıtlı arama silindi.');
     }
 
     private function runAndSave(Request $request, User $user, NewsSearch $search): ArchiveSearch

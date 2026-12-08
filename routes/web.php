@@ -24,6 +24,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/history', [ArticleController::class, 'index'])->name('articles.index');
     Route::get('/archive-search', ArchiveSearchController::class)->middleware('throttle:20,1')->name('articles.archive');
     Route::get('/archive-search/{archiveSearch}/pdf', ArchiveSearchPdfController::class)->middleware('throttle:20,1')->name('articles.archive.pdf');
+    Route::delete('/archive-search/{archiveSearch}', [ArchiveSearchController::class, 'destroy'])->name('articles.archive.destroy');
     Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
 

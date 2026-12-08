@@ -56,14 +56,20 @@
                 @else
                     <ul class="space-y-1">
                         @foreach ($savedSearches as $saved)
-                            <li>
+                            <li class="flex items-center gap-1">
                                 <a href="{{ route('articles.archive', ['saved' => $saved->id]) }}" @if ($current?->is($saved)) aria-current="true" @endif
-                                   @class(['block rounded-2xl px-3 py-2.5 transition hover:bg-white/[0.06]', 'bg-white/[0.08]' => $current?->is($saved)])>
+                                   @class(['block min-w-0 flex-1 rounded-2xl px-3 py-2.5 transition hover:bg-white/[0.06]', 'bg-white/[0.08]' => $current?->is($saved)])>
                                     <span class="block truncate text-sm font-medium text-white">“{{ $saved->query }}”</span>
                                     <span class="mt-0.5 block text-xs text-white/50">
                                         {{ $saved->from_date->format('d.m.Y') }} – {{ $saved->to_date->format('d.m.Y') }} · {{ count($saved->results) }} haber
                                     </span>
                                 </a>
+                                <form method="POST" action="{{ route('articles.archive.destroy', $saved) }}" onsubmit="return confirm(@js('“'.$saved->query.'” araması ve sonuçları silinecek. Devam edilsin mi?'))">
+                                    @csrf @method('DELETE')
+                                    <button type="submit" class="rounded-full p-2 text-white/40 transition hover:bg-white/[0.06] hover:text-rose-300 focus-visible:outline-2 focus-visible:outline-aurora-cyan" aria-label="“{{ $saved->query }}” aramasını sil">
+                                        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+                                    </button>
+                                </form>
                             </li>
                         @endforeach
                     </ul>
