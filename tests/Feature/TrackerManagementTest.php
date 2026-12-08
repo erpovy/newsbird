@@ -69,6 +69,10 @@ class TrackerManagementTest extends TestCase
         $this->actingAs($user)->patch(route('trackers.update', $tracker), ['is_active' => 0])->assertRedirect();
         $this->assertFalse($tracker->fresh()->is_active);
 
+        $this->actingAs($user)->get(route('dashboard'))
+            ->assertSee(route('trackers.destroy', $tracker))
+            ->assertSee('geri alınamaz');
+
         $this->actingAs($user)->delete(route('trackers.destroy', $tracker))->assertRedirect(route('dashboard'));
         $this->assertModelMissing($tracker);
     }

@@ -92,6 +92,10 @@
                                 <button type="submit" class="btn-glass btn-sm">{{ $tracker->is_active ? 'Duraklat' : 'Devam et' }}</button>
                             </form>
                             <a href="{{ route('trackers.show', $tracker) }}" class="btn-glass btn-sm">Haberler</a>
+                            <form method="POST" action="{{ route('trackers.destroy', $tracker) }}" onsubmit="return confirm(@js('“'.$tracker->query.'” görevi ve kayıtlı tüm haberleri kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?'))">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="btn-danger btn-sm" aria-label="“{{ $tracker->query }}” görevini sil">Sil</button>
+                            </form>
                         </span>
                     </div>
                 </article>

@@ -74,8 +74,8 @@
 
             <section class="glass p-6">
                 <h2 class="text-sm font-semibold text-white">Görevi sil</h2>
-                <p class="mt-1 text-xs text-white/55">Görev ve kayıtlı tüm haberleri kalıcı olarak silinir.</p>
-                <form method="POST" action="{{ route('trackers.destroy', $tracker) }}" class="mt-4" onsubmit="return confirm('Bu görev ve kayıtlı haberleri kalıcı olarak silinsin mi?')">
+                <p class="mt-1 text-xs text-white/55">Görev ve kayıtlı tüm haberleri kalıcı olarak silinir. Bu işlem geri alınamaz.</p>
+                <form method="POST" action="{{ route('trackers.destroy', $tracker) }}" class="mt-4" onsubmit="return confirm(@js('“'.$tracker->query.'” görevi ve kayıtlı tüm haberleri kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?'))">
                     @csrf @method('DELETE')
                     <button type="submit" class="btn-danger w-full">Görevi sil</button>
                 </form>
