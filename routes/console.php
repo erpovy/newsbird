@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\Schedule;
 |   * * * * * cd /home/USER/newsbird && php artisan schedule:run >> /dev/null 2>&1
 */
 
+// Fill our own search index from the sources' RSS feeds (feeds hold only the last few hours).
+Schedule::command('feeds:ingest')->everyTenMinutes()->withoutOverlapping(10);
+
 Schedule::command('trackers:dispatch-due')->everyMinute()->withoutOverlapping();
 
 // No supervisor on shared hosting: drain the database queue every minute instead.

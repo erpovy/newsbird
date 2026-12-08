@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\FeedItem;
 use App\Models\Source;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -19,14 +20,27 @@ use Throwable;
 /**
  * Searches trusted news sources for articles matching a query.
  *
- * Two channels are used: Google News search (filtered to whitelisted domains)
- * for breadth, and the sources' own RSS feeds for items Google misses.
+ * Two channels are used: our own index of the sources' RSS feeds (filled by feeds:ingest),
+ * and Google News search (filtered to whitelisted domains) for older articles and sources without a feed.
  */
 class NewsSearch
 {
     public const GOOGLE_NEWS_URL = 'https://news.google.com/rss/search';
 
-    private const FEED_CACHE_SECONDS = 600;
+    private const FEED_CONCURRENCY = 8;
+
+    private const GOOGLE_CONCURRENCY = 4;
+
+    /**
+     * Google answers 429/503 when it rate-limits the server; it is left alone this long afterwards.
+     */
+    private const GOOGLE_COOLDOWN_SECONDS = 1800;
+
+    private const GOOGLE_COOLDOWN_KEY = 'google-news:cooldown';
+
+    private const MAX_INDEX_RESULTS = 2000;
+
+    private const MAX_SEARCH_TEXT_LENGTH = 2000;
 
     private const HTTP_TIMEOUT_SECONDS = 15;
 
@@ -46,10 +60,9 @@ class NewsSearch
         }
 
         $fromGoogle = $this->searchGoogleNews($query, $since, $until, $sources);
-        $fromFeeds = $sources->whereNotNull('feed_url')
-            ->flatMap(fn (Source $source): array => $this->searchFeed($source, $query));
+        $fromIndex = $this->searchIndex($query, $since, $until, $sources);
 
-        return $fromGoogle->concat($fromFeeds)
+        return $fromIndex->concat($fromGoogle)
             ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since)
                 && ($until === null || $item['published_at']->lessThanOrEqualTo($until)))
             ->unique('url')
@@ -110,6 +123,10 @@ class NewsSearch
      */
     private function searchGoogleNews(string $query, CarbonInterface $since, ?CarbonInterface $until, Collection $sources): Collection
     {
+        if (Cache::has(self::GOOGLE_COOLDOWN_KEY)) {
+            return collect();
+        }
+
         $requests = [];
 
         foreach ($this->googleVariants($query) as [$variant, $titleQuery]) {
@@ -122,12 +139,16 @@ class NewsSearch
             fn (array $request) => $this->withClientDefaults($pool->timeout(self::HTTP_TIMEOUT_SECONDS))
                 ->get(self::GOOGLE_NEWS_URL, ['q' => $request['q'], 'hl' => 'tr', 'gl' => 'TR', 'ceid' => 'TR:tr']),
             $requests,
-        ));
+        ), concurrency: self::GOOGLE_CONCURRENCY);
 
         $items = collect();
 
         foreach ($responses as $index => $response) {
             if (! $response instanceof Response || $response->failed()) {
+                if ($response instanceof Response && in_array($response->status(), [429, 503], true)) {
+                    Cache::put(self::GOOGLE_COOLDOWN_KEY, true, self::GOOGLE_COOLDOWN_SECONDS);
+                }
+
                 Log::warning('News feed request failed', [
                     'url' => self::GOOGLE_NEWS_URL,
                     'status' => $response instanceof Response ? $response->status() : null,
@@ -226,41 +247,107 @@ class NewsSearch
     }
 
     /**
-     * @return list<array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
+     * Read every active source feed and store articles not seen before. Returns how many were added.
      */
-    private function searchFeed(Source $source, string $query): array
+    public function ingestFeeds(): int
     {
-        // Cache the raw body (a plain string) so many trackers share one download per feed.
-        $body = Cache::remember(
-            'feed:'.sha1((string) $source->feed_url),
-            self::FEED_CACHE_SECONDS,
-            fn (): string => $this->fetchBody((string) $source->feed_url) ?? '',
-        );
+        $sources = Source::active()->whereNotNull('feed_url')->get()->values();
 
-        $xml = $this->parseXml($body, (string) $source->feed_url);
+        $responses = Http::pool(fn (Pool $pool): array => $sources->map(
+            fn (Source $source) => $this->withClientDefaults($pool->timeout(self::HTTP_TIMEOUT_SECONDS))->get((string) $source->feed_url),
+        )->all(), concurrency: self::FEED_CONCURRENCY);
 
-        if ($xml === null) {
-            return [];
-        }
+        $added = 0;
 
-        $entries = isset($xml->channel) ? $xml->channel->item : $xml->entry;
-        $items = [];
+        foreach ($sources as $index => $source) {
+            $response = $responses[$index] ?? null;
 
-        foreach ($entries ?? [] as $entry) {
-            $summary = (string) ($entry->description ?? $entry->summary ?? '');
+            if (! $response instanceof Response || $response->failed()) {
+                Log::warning('News feed request failed', [
+                    'url' => $source->feed_url,
+                    'status' => $response instanceof Response ? $response->status() : null,
+                    'error' => $response instanceof Throwable ? $response->getMessage() : null,
+                ]);
 
-            if (! self::matches($query, $entry->title.' '.$summary)) {
                 continue;
             }
 
-            $parsed = $this->parseItem($entry, $source->name);
+            $xml = $this->parseXml($response->body(), (string) $source->feed_url);
 
-            if ($parsed !== null) {
-                $items[] = $parsed;
+            if ($xml !== null) {
+                $added += FeedItem::insertOrIgnore($this->feedRows($xml, $source));
             }
         }
 
-        return $items;
+        return $added;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function feedRows(SimpleXMLElement $xml, Source $source): array
+    {
+        $entries = isset($xml->channel) ? $xml->channel->item : $xml->entry;
+        $rows = [];
+
+        foreach ($entries ?? [] as $entry) {
+            $parsed = $this->parseItem($entry, $source->name);
+
+            if ($parsed === null) {
+                continue;
+            }
+
+            $summary = (string) ($entry->description ?? $entry->summary ?? '');
+
+            $rows[] = [
+                'source_id' => $source->id,
+                'title' => $parsed['title'],
+                'url' => $parsed['url'],
+                'url_hash' => sha1($parsed['url']),
+                'search_text' => ' '.Str::limit(self::normalize($parsed['title'].' '.$summary), self::MAX_SEARCH_TEXT_LENGTH, '').' ',
+                'published_at' => $parsed['published_at'],
+                'created_at' => now(),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Search our feed index: every term and phrase must start a word in the title or summary, diacritic-insensitive.
+     * shortcut: LIKE scans every row in the date range; move to a FULLTEXT index once the table holds millions of rows.
+     *
+     * @param  Collection<int, Source>  $sources
+     * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
+     */
+    private function searchIndex(string $query, CarbonInterface $since, ?CarbonInterface $until, Collection $sources): Collection
+    {
+        $terms = self::terms($query);
+
+        if ($terms === []) {
+            return collect();
+        }
+
+        $names = $sources->pluck('name', 'id');
+
+        return FeedItem::query()
+            ->whereIn('source_id', $names->keys())
+            ->where('published_at', '>=', $since)
+            ->when($until !== null, fn ($q) => $q->where('published_at', '<=', $until))
+            ->where(function ($q) use ($terms): void {
+                foreach ($terms as $term) {
+                    $q->where('search_text', 'like', '% '.$term.'%');
+                }
+            })
+            ->latest('published_at')
+            ->limit(self::MAX_INDEX_RESULTS)
+            ->get()
+            ->map(fn (FeedItem $item): array => [
+                'title' => $item->title,
+                'url' => $item->url,
+                'source_name' => $names[$item->source_id],
+                'published_at' => $item->published_at,
+            ]);
     }
 
     /**

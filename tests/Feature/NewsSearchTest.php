@@ -36,7 +36,7 @@ class NewsSearchTest extends TestCase
         $this->assertSame($expected, NewsSearch::matches($query, $text));
     }
 
-    public function test_search_keeps_only_whitelisted_recent_matching_articles(): void
+    public function test_search_combines_google_with_the_feed_index(): void
     {
         Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
         Source::factory()->create(['name' => 'DW', 'domain' => 'dw.com', 'feed_url' => 'https://rss.dw.com/feed']);
@@ -56,6 +56,7 @@ class NewsSearchTest extends TestCase
             ])),
         ]);
 
+        app(NewsSearch::class)->ingestFeeds();
         $results = app(NewsSearch::class)->search('faiz', now()->subDay());
 
         $this->assertSame(
@@ -63,6 +64,39 @@ class NewsSearchTest extends TestCase
             $results->pluck('url')->sort()->values()->all(),
         );
         $this->assertSame('Faiz kararı açıklandı', $results->firstWhere('url', 'https://www.aa.com.tr/faiz-1')['title']);
+        $this->assertSame('DW', $results->firstWhere('url', 'https://www.dw.com/faiz-2')['source_name']);
+    }
+
+    public function test_ingest_stores_each_feed_article_once_and_indexes_its_summary(): void
+    {
+        Source::factory()->create(['name' => 'DW', 'domain' => 'dw.com', 'feed_url' => 'https://rss.dw.com/feed']);
+        $recent = now()->subHour()->toRfc2822String();
+
+        Http::fake(['rss.dw.com/*' => Http::response(
+            '<?xml version="1.0"?><rss version="2.0"><channel><title>t</title><item><title>Cumhurbaşkanı Erdoğan konuştu</title>'
+            .'<link>https://www.dw.com/erdogan</link><pubDate>'.$recent.'</pubDate>'
+            .'<description>&lt;p&gt;Recep Tayyip Erdoğan Ankara&#039;da açıklama yaptı&lt;/p&gt;</description></item></channel></rss>',
+        )]);
+
+        $this->assertSame(1, app(NewsSearch::class)->ingestFeeds());
+        $this->assertSame(0, app(NewsSearch::class)->ingestFeeds());
+
+        Http::fake(['news.google.com/*' => Http::response('', 500)]);
+
+        $search = app(NewsSearch::class);
+        $this->assertSame(['https://www.dw.com/erdogan'], $search->search('"recep tayyip erdoğan"', now()->subDay())->pluck('url')->all());
+        $this->assertCount(0, $search->search('emre', now()->subDay()));
+    }
+
+    public function test_google_is_left_alone_for_a_while_after_rate_limiting(): void
+    {
+        Source::factory()->create(['domain' => 'aa.com.tr', 'feed_url' => null]);
+        Http::fake(['news.google.com/*' => Http::response('', 429)]);
+
+        app(NewsSearch::class)->search('faiz', now()->subDay());
+        app(NewsSearch::class)->search('faiz', now()->subDay());
+
+        Http::assertSentCount(1);
     }
 
     public function test_plain_word_google_results_must_name_the_query_in_their_title(): void
@@ -94,6 +128,7 @@ class NewsSearchTest extends TestCase
             'rss.dw.com/*' => Http::response('', 500),
         ]);
 
+        $this->assertSame(0, app(NewsSearch::class)->ingestFeeds());
         $this->assertCount(0, app(NewsSearch::class)->search('faiz', now()->subDay()));
     }
 
