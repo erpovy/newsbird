@@ -13,6 +13,7 @@
         <li class="flex gap-2"><span class="text-cyan-300" aria-hidden="true">✦</span>{{ $plan->min_interval_hours }} saatte bire kadar tarama</li>
         <li class="flex gap-2"><span class="text-cyan-300" aria-hidden="true">✦</span>Anında e-posta bildirimi</li>
         <li class="flex gap-2"><span class="text-cyan-300" aria-hidden="true">✦</span>Sınırsız haber arşivi</li>
+        @if ($plan->isPremium())<li class="flex gap-2"><span class="text-cyan-300" aria-hidden="true">✦</span>Geçmiş tarihli haber araması</li>@endif
     </ul>
     <div class="mt-auto pt-7">{{ $cta }}</div>
 </article>

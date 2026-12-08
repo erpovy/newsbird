@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\PlanController as AdminPlanController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\SourceController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\ArchiveSearchController;
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\DashboardController;
@@ -20,6 +21,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::resource('trackers', TrackerController::class)->only(['store', 'show', 'update', 'destroy']);
     Route::get('/history', [ArticleController::class, 'index'])->name('articles.index');
+    Route::get('/archive-search', ArchiveSearchController::class)->middleware('throttle:20,1')->name('articles.archive');
     Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
 

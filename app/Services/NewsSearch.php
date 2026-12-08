@@ -30,7 +30,7 @@ class NewsSearch
     /**
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
      */
-    public function search(string $query, CarbonInterface $since): Collection
+    public function search(string $query, CarbonInterface $since, ?CarbonInterface $until = null): Collection
     {
         $sources = Source::active()->get();
 
@@ -38,12 +38,13 @@ class NewsSearch
             return collect();
         }
 
-        $fromGoogle = $this->searchGoogleNews($query, $since, $sources);
+        $fromGoogle = $this->searchGoogleNews($query, $since, $until, $sources);
         $fromFeeds = $sources->whereNotNull('feed_url')
             ->flatMap(fn (Source $source): array => $this->searchFeed($source, $query));
 
         return $fromGoogle->concat($fromFeeds)
-            ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since))
+            ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since)
+                && ($until === null || $item['published_at']->lessThanOrEqualTo($until)))
             ->unique('url')
             ->sortByDesc(fn (array $item): int => $item['published_at']->getTimestamp())
             ->values();
@@ -98,12 +99,10 @@ class NewsSearch
      * @param  Collection<int, Source>  $sources
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
      */
-    private function searchGoogleNews(string $query, CarbonInterface $since, Collection $sources): Collection
+    private function searchGoogleNews(string $query, CarbonInterface $since, ?CarbonInterface $until, Collection $sources): Collection
     {
-        $days = max(1, (int) ceil($since->diffInHours(now()) / 24));
-
         $xml = $this->fetchXml(self::GOOGLE_NEWS_URL, [
-            'q' => "{$query} when:{$days}d",
+            'q' => $query.' '.$this->googleDateFilter($since, $until),
             'hl' => 'tr',
             'gl' => 'TR',
             'ceid' => 'TR:tr',
@@ -133,6 +132,18 @@ class NewsSearch
         }
 
         return $items;
+    }
+
+    /**
+     * Google News date operator: a relative window, or a padded absolute range (results are filtered exactly afterwards).
+     */
+    private function googleDateFilter(CarbonInterface $since, ?CarbonInterface $until): string
+    {
+        if ($until === null) {
+            return 'when:'.max(1, (int) ceil($since->diffInHours(now()) / 24)).'d';
+        }
+
+        return 'after:'.$since->copy()->subDay()->format('Y-m-d').' before:'.$until->copy()->addDay()->format('Y-m-d');
     }
 
     /**

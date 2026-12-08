@@ -71,6 +71,14 @@ class Plan extends Model
     }
 
     /**
+     * Whether the plan unlocks premium features such as searching past dates.
+     */
+    public function isPremium(): bool
+    {
+        return $this->price_monthly > 0;
+    }
+
+    /**
      * Price formatted for display, e.g. "149 ₺".
      */
     public function formattedPrice(): string

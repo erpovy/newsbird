@@ -17,6 +17,7 @@
                     $links = [
                         ['dashboard', 'Panel'],
                         ['articles.index', 'Geçmiş'],
+                        ['articles.archive', 'Tarihli arama'],
                         ['plans.index', 'Planlar'],
                         ['settings', 'Ayarlar'],
                     ];
