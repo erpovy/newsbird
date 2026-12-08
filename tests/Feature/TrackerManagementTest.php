@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\RunTracker;
 use App\Models\Plan;
 use App\Models\Tracker;
 use App\Models\User;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Tests\TestCase;
 
 class TrackerManagementTest extends TestCase
@@ -30,6 +32,7 @@ class TrackerManagementTest extends TestCase
 
     public function test_user_can_create_a_tracker_within_plan_limits(): void
     {
+        Bus::fake();
         $user = $this->userOnPlan();
 
         $this->actingAs($user)
@@ -37,6 +40,8 @@ class TrackerManagementTest extends TestCase
             ->assertRedirect(route('dashboard'));
 
         $tracker = $user->trackers()->sole();
+        Bus::assertDispatchedAfterResponse(RunTracker::class, fn (RunTracker $job): bool => $job->tracker->is($tracker));
+        $this->assertTrue($tracker->next_run_at->isFuture());
         $this->assertSame('merkez bankası', $tracker->query);
         $this->assertSame(6, $tracker->interval_hours->value);
         $this->assertTrue($tracker->email_notifications);
@@ -68,6 +73,10 @@ class TrackerManagementTest extends TestCase
 
         $this->actingAs($user)->patch(route('trackers.update', $tracker), ['is_active' => 0])->assertRedirect();
         $this->assertFalse($tracker->fresh()->is_active);
+
+        $tracker->update(['next_run_at' => now()->addHours(6)]);
+        $this->actingAs($user)->patch(route('trackers.update', $tracker), ['is_active' => 1])->assertRedirect();
+        $this->assertNull($tracker->fresh()->next_run_at);
 
         $this->actingAs($user)->get(route('dashboard'))
             ->assertSee(route('trackers.destroy', $tracker))

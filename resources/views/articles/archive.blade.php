@@ -1,6 +1,6 @@
 <x-layouts.app title="Tarihli arama">
     <h1 class="text-3xl font-semibold tracking-tight text-white">Geçmiş tarihli <span class="font-display font-normal italic text-gradient">haber araması</span></h1>
-    <p class="mt-2 text-sm text-white/55">Güvenilir kaynaklarda, seçtiğiniz tarih aralığında yayımlanmış haberleri bulun.</p>
+    <p class="mt-2 text-sm text-white/55">Güvenilir kaynaklarda, seçtiğiniz tarih aralığında yayımlanmış haberleri bulun. Aramalarınız sonuçlarıyla birlikte kaydedilir.</p>
 
     @if (! $isAllowed)
         <div class="glass-strong mt-6 p-8 text-center">
@@ -9,31 +9,62 @@
             <a href="{{ route('plans.index') }}" class="btn-primary mt-6 inline-flex">Planları incele</a>
         </div>
     @else
-        <form method="GET" class="glass-strong mt-6 flex flex-col gap-3 !rounded-3xl p-3 sm:flex-row" role="search">
+        <form method="GET" action="{{ route('articles.archive') }}" class="glass-strong mt-6 flex flex-col gap-3 !rounded-3xl p-3 sm:flex-row" role="search">
             <label for="q" class="sr-only">Aranacak ifade</label>
-            <input id="q" name="q" type="search" value="{{ request('q') }}" placeholder="Örn. merkez bankası faiz" required maxlength="200" class="input !py-2.5">
+            <input id="q" name="q" type="search" value="{{ request('q', $current?->query) }}" placeholder="Örn. merkez bankası faiz" required maxlength="200" class="input !py-2.5">
             <label for="from" class="sr-only">Başlangıç tarihi</label>
-            <input id="from" name="from" type="date" value="{{ request('from') }}" max="{{ today()->toDateString() }}" required class="input !py-2.5 sm:max-w-44">
+            <input id="from" name="from" type="date" value="{{ request('from', $current?->from_date->toDateString()) }}" max="{{ today()->toDateString() }}" required class="input !py-2.5 sm:max-w-44">
             <label for="to" class="sr-only">Bitiş tarihi</label>
-            <input id="to" name="to" type="date" value="{{ request('to') }}" max="{{ today()->toDateString() }}" required class="input !py-2.5 sm:max-w-44">
+            <input id="to" name="to" type="date" value="{{ request('to', $current?->to_date->toDateString()) }}" max="{{ today()->toDateString() }}" required class="input !py-2.5 sm:max-w-44">
             <button type="submit" class="btn-primary">Ara</button>
         </form>
         @if ($errors->any())
             <p class="field-error mt-3">{{ $errors->first() }}</p>
         @endif
 
-        @if ($articles !== null)
-            <div class="glass mt-6 p-3 sm:p-4">
-                @if ($articles->isEmpty())
+        <div class="mt-6 grid gap-6 lg:grid-cols-12">
+            <section class="glass p-3 sm:p-4 lg:col-span-8" aria-labelledby="results-heading">
+                <h2 id="results-heading" class="px-3 pt-2 pb-3 text-sm font-semibold text-white/80">
+                    @if ($current)
+                        “{{ $current->query }}” · {{ $current->from_date->format('d.m.Y') }} – {{ $current->to_date->format('d.m.Y') }}
+                        <span class="font-normal text-white/50">({{ count($current->results) }} haber)</span>
+                    @else
+                        Sonuçlar
+                    @endif
+                </h2>
+                @if (! $current)
+                    <p class="px-4 py-12 text-center text-sm text-white/50">Arama yapın ya da kayıtlı bir aramayı açın.</p>
+                @elseif ($current->articles()->isEmpty())
                     <p class="px-4 py-12 text-center text-sm text-white/50">Bu aralıkta haber bulunamadı.</p>
                 @else
                     <ul>
-                        @foreach ($articles as $article)
+                        @foreach ($current->articles() as $article)
                             @include('partials.article-row')
                         @endforeach
                     </ul>
                 @endif
-            </div>
-        @endif
+            </section>
+
+            <aside class="glass p-3 sm:p-4 lg:col-span-4" aria-labelledby="saved-heading">
+                <h2 id="saved-heading" class="px-3 pt-2 pb-3 text-sm font-semibold text-white/80">Kayıtlı aramalar</h2>
+                @if ($savedSearches->isEmpty())
+                    <p class="px-3 py-6 text-sm text-white/50">Henüz kayıtlı arama yok.</p>
+                @else
+                    <ul class="space-y-1">
+                        @foreach ($savedSearches as $saved)
+                            <li>
+                                <a href="{{ route('articles.archive', ['saved' => $saved->id]) }}" @if ($current?->is($saved)) aria-current="true" @endif
+                                   @class(['block rounded-2xl px-3 py-2.5 transition hover:bg-white/[0.06]', 'bg-white/[0.08]' => $current?->is($saved)])>
+                                    <span class="block truncate text-sm font-medium text-white">“{{ $saved->query }}”</span>
+                                    <span class="mt-0.5 block text-xs text-white/50">
+                                        {{ $saved->from_date->format('d.m.Y') }} – {{ $saved->to_date->format('d.m.Y') }} · {{ count($saved->results) }} haber
+                                    </span>
+                                </a>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </aside>
+        </div>
     @endif
 </x-layouts.app>

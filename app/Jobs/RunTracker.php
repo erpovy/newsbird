@@ -23,6 +23,11 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
     public int $timeout = 120;
 
     /**
+     * Release the unique lock even if a worker is killed mid-job; otherwise the tracker would never be queued again.
+     */
+    public int $uniqueFor = 600;
+
+    /**
      * Create a new job instance.
      */
     public function __construct(public Tracker $tracker) {}

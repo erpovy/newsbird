@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\TrackerInterval;
 use App\Http\Requests\StoreTrackerRequest;
 use App\Http\Requests\UpdateTrackerRequest;
+use App\Jobs\RunTracker;
 use App\Models\Tracker;
 use App\Services\DailyBriefing;
 use Illuminate\Http\RedirectResponse;
@@ -15,16 +16,19 @@ use Illuminate\View\View;
 class TrackerController extends Controller
 {
     /**
-     * Create a tracker; it runs on the next scheduler tick.
+     * Create a tracker and run its first search right after the response is sent.
      */
     public function store(StoreTrackerRequest $request): RedirectResponse
     {
-        $request->user()->trackers()->create([
+        $tracker = $request->user()->trackers()->create([
             ...$request->validated(),
             'email_notifications' => $request->boolean('email_notifications'),
+            'next_run_at' => now()->addHours((int) $request->validated('interval_hours')),
         ]);
 
-        return to_route('dashboard')->with('status', 'Arama görevi oluşturuldu. İlk tarama birkaç dakika içinde yapılacak.');
+        RunTracker::dispatchAfterResponse($tracker);
+
+        return to_route('dashboard')->with('status', 'Arama görevi oluşturuldu. İlk tarama başladı, haberler birazdan görünecek.');
     }
 
     /**
@@ -60,6 +64,14 @@ class TrackerController extends Controller
         // A new interval starts counting from now.
         if (isset($data['interval_hours']) && (int) $data['interval_hours'] !== $tracker->interval_hours->value) {
             $data['next_run_at'] = now()->addHours((int) $data['interval_hours']);
+        }
+
+        // A resumed tracker or a new query is searched on the next scheduler tick instead of waiting a full interval.
+        $isResumed = ($data['is_active'] ?? false) && ! $tracker->is_active;
+        $isNewQuery = isset($data['query']) && $data['query'] !== $tracker->query;
+
+        if ($isResumed || $isNewQuery) {
+            $data['next_run_at'] = null;
         }
 
         $tracker->update($data);

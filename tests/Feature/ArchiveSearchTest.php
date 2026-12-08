@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ArchiveSearch;
 use App\Models\Plan;
 use App\Models\Source;
 use App\Models\User;
@@ -49,6 +50,40 @@ class ArchiveSearchTest extends TestCase
             ->assertDontSee('Şubat faiz kararı');
 
         Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'faiz after:2023-12-31 before:2024-02-01'));
+    }
+
+    public function test_searches_are_saved_once_and_reopen_without_searching_again(): void
+    {
+        Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
+        Http::fake([
+            'news.google.com/*' => Http::response($this->rss([
+                ['Ocak faiz kararı - AA', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300'],
+            ])),
+        ]);
+        $user = $this->userOnPlan(true);
+        $params = ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31'];
+
+        $this->actingAs($user)->get(route('articles.archive', $params))->assertOk();
+        $this->actingAs($user)->get(route('articles.archive', $params))->assertOk();
+
+        $saved = $user->archiveSearches()->sole();
+        $this->assertSame('faiz', $saved->query);
+        Http::assertSentCount(2);
+
+        $this->actingAs($user)->get(route('articles.archive'))->assertSee('Kayıtlı aramalar')->assertSee('1 haber');
+        $this->actingAs($user)->get(route('articles.archive', ['saved' => $saved->id]))
+            ->assertOk()
+            ->assertSee('Ocak faiz kararı');
+        Http::assertSentCount(2);
+    }
+
+    public function test_users_cannot_open_other_users_saved_searches(): void
+    {
+        $other = ArchiveSearch::factory()->create();
+
+        $this->actingAs($this->userOnPlan(true))
+            ->get(route('articles.archive', ['saved' => $other->id]))
+            ->assertNotFound();
     }
 
     public function test_admin_toggles_archive_search_on_a_plan(): void

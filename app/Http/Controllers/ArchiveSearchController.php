@@ -2,7 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Article;
+use App\Models\ArchiveSearch;
+use App\Models\User;
 use App\Services\NewsSearch;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -11,30 +12,64 @@ use Illuminate\View\View;
 class ArchiveSearchController extends Controller
 {
     /**
+     * Saved searches kept per user; older ones are deleted.
+     */
+    private const MAX_SAVED_SEARCHES = 50;
+
+    /**
      * Search trusted sources for news published between two past dates (plans with archive search only).
+     * Every search is saved so its results can be reopened from the list without searching again.
      */
     public function __invoke(Request $request, NewsSearch $search): View
     {
-        $isAllowed = $request->user()->currentPlan()->allowsArchiveSearch();
-        $articles = null;
+        $user = $request->user();
+        $isAllowed = $user->currentPlan()->allowsArchiveSearch();
+        $current = null;
 
         if ($isAllowed && $request->filled('q')) {
-            $validated = $request->validate([
-                'q' => ['required', 'string', 'max:200'],
-                'from' => ['required', 'date', 'before_or_equal:to'],
-                'to' => ['required', 'date', 'before_or_equal:today'],
-            ]);
-
-            $articles = $search->search(
-                trim($validated['q']),
-                CarbonImmutable::parse($validated['from'])->startOfDay(),
-                CarbonImmutable::parse($validated['to'])->endOfDay(),
-            )->map(fn (array $item): Article => new Article($item));
+            $current = $this->runAndSave($request, $user, $search);
+        } elseif ($isAllowed && $request->filled('saved')) {
+            $current = $user->archiveSearches()->findOrFail($request->integer('saved'));
         }
 
         return view('articles.archive', [
             'isAllowed' => $isAllowed,
-            'articles' => $articles,
+            'current' => $current,
+            'savedSearches' => $isAllowed ? $user->archiveSearches()->latest('updated_at')->limit(20)->get() : collect(),
         ]);
+    }
+
+    private function runAndSave(Request $request, User $user, NewsSearch $search): ArchiveSearch
+    {
+        $validated = $request->validate([
+            'q' => ['required', 'string', 'max:200'],
+            'from' => ['required', 'date', 'before_or_equal:to'],
+            'to' => ['required', 'date', 'before_or_equal:today'],
+        ]);
+
+        $query = trim($validated['q']);
+        $from = CarbonImmutable::parse($validated['from'])->startOfDay();
+        $to = CarbonImmutable::parse($validated['to'])->endOfDay();
+
+        $results = $search->search($query, $from, $to)
+            ->map(fn (array $item): array => [...$item, 'published_at' => $item['published_at']->toIso8601String()])
+            ->all();
+
+        // Repeating a search refreshes the saved one instead of adding a duplicate.
+        $saved = $user->archiveSearches()
+            ->where('query', $query)
+            ->whereDate('from_date', $from)
+            ->whereDate('to_date', $to)
+            ->firstOrNew();
+        $saved->fill(['query' => $query, 'from_date' => $from, 'to_date' => $to, 'results' => $results])->save();
+        $saved->touch();
+
+        $oldIds = $user->archiveSearches()->latest('updated_at')->pluck('id')->slice(self::MAX_SAVED_SEARCHES);
+
+        if ($oldIds->isNotEmpty()) {
+            $user->archiveSearches()->whereIn('id', $oldIds)->delete();
+        }
+
+        return $saved;
     }
 }

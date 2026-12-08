@@ -63,6 +63,14 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
+     * @return HasMany<ArchiveSearch, $this>
+     */
+    public function archiveSearches(): HasMany
+    {
+        return $this->hasMany(ArchiveSearch::class);
+    }
+
+    /**
      * @return HasMany<Subscription, $this>
      */
     public function subscriptions(): HasMany
