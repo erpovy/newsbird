@@ -109,7 +109,7 @@
             <h2 id="pricing-heading" class="text-center text-3xl font-semibold tracking-tight text-white sm:text-4xl">
                 İhtiyacınıza göre <span class="font-display font-normal italic text-gradient">ölçeklenin</span>
             </h2>
-            <div class="mt-12 grid gap-6 md:grid-cols-3">
+            <div class="mt-12 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
                 @foreach ($plans as $plan)
                     @include('partials.plan-card', [
                         'featured' => $plan->slug === 'pro',

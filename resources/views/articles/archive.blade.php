@@ -2,10 +2,10 @@
     <h1 class="text-3xl font-semibold tracking-tight text-white">Geçmiş tarihli <span class="font-display font-normal italic text-gradient">haber araması</span></h1>
     <p class="mt-2 text-sm text-white/55">Güvenilir kaynaklarda, seçtiğiniz tarih aralığında yayımlanmış haberleri bulun.</p>
 
-    @if (! $isPremium)
+    @if (! $isAllowed)
         <div class="glass-strong mt-6 p-8 text-center">
             <span class="chip !bg-cyan-300/20 !text-cyan-100">Premium</span>
-            <p class="mt-4 text-sm text-white/70">Geçmiş tarihli haber araması ücretli planlarda kullanılabilir.</p>
+            <p class="mt-4 text-sm text-white/70">Geçmiş tarihli haber araması Premium planda kullanılabilir.</p>
             <a href="{{ route('plans.index') }}" class="btn-primary mt-6 inline-flex">Planları incele</a>
         </div>
     @else

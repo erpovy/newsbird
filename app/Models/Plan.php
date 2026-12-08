@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'slug', 'price_monthly', 'iyzico_pricing_plan_reference', 'max_trackers', 'min_interval_hours', 'is_default', 'sort_order'])]
+#[Fillable(['name', 'slug', 'price_monthly', 'iyzico_pricing_plan_reference', 'max_trackers', 'min_interval_hours', 'has_archive_search', 'features', 'is_default', 'sort_order'])]
 class Plan extends Model
 {
     /** @use HasFactory<PlanFactory> */
@@ -26,6 +26,8 @@ class Plan extends Model
             'price_monthly' => 'integer',
             'max_trackers' => 'integer',
             'min_interval_hours' => 'integer',
+            'has_archive_search' => 'boolean',
+            'features' => 'array',
             'is_default' => 'boolean',
         ];
     }
@@ -71,11 +73,11 @@ class Plan extends Model
     }
 
     /**
-     * Whether the plan unlocks premium features such as searching past dates.
+     * Whether the plan unlocks searching news published on past dates.
      */
-    public function isPremium(): bool
+    public function allowsArchiveSearch(): bool
     {
-        return $this->price_monthly > 0;
+        return (bool) $this->has_archive_search;
     }
 
     /**

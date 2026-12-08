@@ -11,14 +11,14 @@ use Illuminate\View\View;
 class ArchiveSearchController extends Controller
 {
     /**
-     * Search trusted sources for news published between two past dates (premium plans only).
+     * Search trusted sources for news published between two past dates (plans with archive search only).
      */
     public function __invoke(Request $request, NewsSearch $search): View
     {
-        $isPremium = $request->user()->currentPlan()->isPremium();
+        $isAllowed = $request->user()->currentPlan()->allowsArchiveSearch();
         $articles = null;
 
-        if ($isPremium && $request->filled('q')) {
+        if ($isAllowed && $request->filled('q')) {
             $validated = $request->validate([
                 'q' => ['required', 'string', 'max:200'],
                 'from' => ['required', 'date', 'before_or_equal:to'],
@@ -33,7 +33,7 @@ class ArchiveSearchController extends Controller
         }
 
         return view('articles.archive', [
-            'isPremium' => $isPremium,
+            'isAllowed' => $isAllowed,
             'articles' => $articles,
         ]);
     }

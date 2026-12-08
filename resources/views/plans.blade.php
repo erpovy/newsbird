@@ -33,7 +33,7 @@
         </section>
     @endif
 
-    <div class="mt-10 grid gap-6 md:grid-cols-3">
+    <div class="mt-10 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
         @foreach ($plans as $plan)
             @php
                 $isCurrent = $plan->id === $currentPlan->id;

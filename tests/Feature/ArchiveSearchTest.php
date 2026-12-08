@@ -14,16 +14,16 @@ class ArchiveSearchTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function userOnPlan(int $priceMonthly): User
+    private function userOnPlan(bool $hasArchiveSearch): User
     {
-        return User::factory()->create(['plan_id' => Plan::factory()->create(['price_monthly' => $priceMonthly])->id]);
+        return User::factory()->create(['plan_id' => Plan::factory()->create(['price_monthly' => 14900, 'has_archive_search' => $hasArchiveSearch])->id]);
     }
 
-    public function test_free_users_see_the_upsell_and_trigger_no_search(): void
+    public function test_plans_without_archive_search_see_the_upsell_and_trigger_no_search(): void
     {
         Http::fake();
 
-        $this->actingAs($this->userOnPlan(0))
+        $this->actingAs($this->userOnPlan(false))
             ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31']))
             ->assertOk()
             ->assertSee('Planları incele');
@@ -42,7 +42,7 @@ class ArchiveSearchTest extends TestCase
             ])),
         ]);
 
-        $this->actingAs($this->userOnPlan(14900))
+        $this->actingAs($this->userOnPlan(true))
             ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31']))
             ->assertOk()
             ->assertSee('Ocak faiz kararı')
@@ -51,11 +51,38 @@ class ArchiveSearchTest extends TestCase
         Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'faiz after:2023-12-31 before:2024-02-01'));
     }
 
+    public function test_admin_toggles_archive_search_on_a_plan(): void
+    {
+        $plan = Plan::factory()->create(['min_interval_hours' => 6]);
+        $admin = User::factory()->create(['is_admin' => true]);
+        $fields = ['name' => $plan->name, 'price' => 0, 'max_trackers' => 3, 'min_interval_hours' => 6];
+
+        $this->actingAs($admin)->patch(route('admin.plans.update', $plan), [...$fields, 'has_archive_search' => '1'])->assertRedirect();
+        $this->assertTrue($plan->fresh()->allowsArchiveSearch());
+
+        $this->actingAs($admin)->patch(route('admin.plans.update', $plan), $fields)->assertRedirect();
+        $this->assertFalse($plan->fresh()->allowsArchiveSearch());
+    }
+
+    public function test_admin_edits_plan_card_features(): void
+    {
+        $plan = Plan::factory()->create(['min_interval_hours' => 6]);
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $this->actingAs($admin)->patch(route('admin.plans.update', $plan), [
+            'name' => $plan->name, 'price' => 0, 'max_trackers' => 3, 'min_interval_hours' => 6,
+            'features' => "  Öncelikli destek \r\n\r\nHaftalık rapor\n",
+        ])->assertRedirect();
+
+        $this->assertSame(['Öncelikli destek', 'Haftalık rapor'], $plan->fresh()->features);
+        $this->get(route('plans.index'))->assertSee('Öncelikli destek')->assertSee('Haftalık rapor');
+    }
+
     public function test_invalid_date_ranges_are_rejected(): void
     {
         Http::fake();
 
-        $this->actingAs($this->userOnPlan(14900))
+        $this->actingAs($this->userOnPlan(true))
             ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-02-01', 'to' => '2024-01-01']))
             ->assertSessionHasErrors('from');
 

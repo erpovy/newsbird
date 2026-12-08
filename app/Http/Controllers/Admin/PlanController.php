@@ -32,7 +32,7 @@ class PlanController extends Controller
     }
 
     /**
-     * Change a plan's name, price and limits.
+     * Change a plan's name, price, limits and features.
      *
      * A new price gets a new iyzico pricing plan: iyzico cannot change the price of an
      * existing one, so current subscribers keep paying the old price.
@@ -44,6 +44,8 @@ class PlanController extends Controller
             'price' => ['required', 'numeric', 'min:0', 'max:'.($plan->is_default ? 0 : 100000)],
             'max_trackers' => ['required', 'integer', 'min:1', 'max:1000'],
             'min_interval_hours' => ['required', Rule::enum(TrackerInterval::class)],
+            'has_archive_search' => ['boolean'],
+            'features' => ['nullable', 'string', 'max:1000'],
         ], $plan->is_default ? ['price.max' => 'Varsayılan (ücretsiz) planın fiyatı 0 olmalıdır.'] : []);
 
         $plan->fill([
@@ -51,6 +53,8 @@ class PlanController extends Controller
             'price_monthly' => (int) round($data['price'] * 100),
             'max_trackers' => $data['max_trackers'],
             'min_interval_hours' => $data['min_interval_hours'],
+            'has_archive_search' => $request->boolean('has_archive_search'),
+            'features' => $this->featureLines($data['features'] ?? ''),
         ]);
 
         if ($plan->isDirty('price_monthly')) {
@@ -68,6 +72,20 @@ class PlanController extends Controller
         }
 
         return back()->with('status', "{$plan->name} planı güncellendi.");
+    }
+
+    /**
+     * Split the admin's textarea into feature lines: one per line, blanks dropped.
+     *
+     * @return list<string>
+     */
+    private function featureLines(string $text): array
+    {
+        return collect(preg_split('/\R/', $text))
+            ->map(fn (string $line): string => trim($line))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**

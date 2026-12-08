@@ -17,7 +17,7 @@
         </div>
     @endif
 
-    <div class="mt-6 grid gap-4 lg:grid-cols-3">
+    <div class="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         @foreach ($plans as $plan)
             <form method="POST" action="{{ route('admin.plans.update', $plan) }}" class="glass-strong flex flex-col gap-4 !rounded-3xl p-5">
                 @csrf @method('PATCH')
@@ -63,6 +63,18 @@
                         </select>
                     </div>
                 </div>
+
+                <div>
+                    <label for="features-{{ $plan->id }}" class="field-label">Kart özellikleri (her satıra bir tane)</label>
+                    <textarea id="features-{{ $plan->id }}" name="features" rows="4" maxlength="1000" class="input !py-2.5">{{ $old('features', implode("
+", $plan->features ?? [])) }}</textarea>
+                    <p class="mt-1 text-xs text-white/45">Görev limiti, tarama sıklığı ve tarihli arama satırları otomatik eklenir.</p>
+                </div>
+
+                <label class="flex items-center gap-2 text-sm text-white/75">
+                    <input type="checkbox" name="has_archive_search" value="1" @checked($old('has_archive_search', $plan->has_archive_search))>
+                    Geçmiş tarihli arama
+                </label>
 
                 <button class="btn-primary mt-auto">Kaydet</button>
             </form>
