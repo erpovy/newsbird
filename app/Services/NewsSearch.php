@@ -5,6 +5,9 @@ namespace App\Services;
 use App\Models\Source;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -26,6 +29,10 @@ class NewsSearch
     private const FEED_CACHE_SECONDS = 600;
 
     private const HTTP_TIMEOUT_SECONDS = 15;
+
+    private const ARCHIVE_WINDOW_DAYS = 7;
+
+    private const MAX_ARCHIVE_WINDOWS = 26;
 
     /**
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
@@ -96,23 +103,51 @@ class NewsSearch
     }
 
     /**
+     * Google News returns at most 100 items per query, so a date range is split into windows queried in parallel.
+     *
      * @param  Collection<int, Source>  $sources
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
      */
     private function searchGoogleNews(string $query, CarbonInterface $since, ?CarbonInterface $until, Collection $sources): Collection
     {
-        $xml = $this->fetchXml(self::GOOGLE_NEWS_URL, [
-            'q' => $query.' '.$this->googleDateFilter($since, $until),
-            'hl' => 'tr',
-            'gl' => 'TR',
-            'ceid' => 'TR:tr',
-        ]);
+        $queries = $this->googleQueries($query, $since, $until);
 
-        if ($xml === null) {
-            return collect();
-        }
+        $responses = Http::pool(fn (Pool $pool): array => array_map(
+            fn (string $q) => $this->withClientDefaults($pool->timeout(self::HTTP_TIMEOUT_SECONDS))
+                ->get(self::GOOGLE_NEWS_URL, ['q' => $q, 'hl' => 'tr', 'gl' => 'TR', 'ceid' => 'TR:tr']),
+            $queries,
+        ));
 
         $items = collect();
+
+        foreach ($responses as $response) {
+            if (! $response instanceof Response || $response->failed()) {
+                Log::warning('News feed request failed', [
+                    'url' => self::GOOGLE_NEWS_URL,
+                    'status' => $response instanceof Response ? $response->status() : null,
+                    'error' => $response instanceof Throwable ? $response->getMessage() : null,
+                ]);
+
+                continue;
+            }
+
+            $xml = $this->parseXml($response->body(), self::GOOGLE_NEWS_URL);
+
+            if ($xml !== null) {
+                $items = $items->concat($this->googleItems($xml, $sources));
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * @param  Collection<int, Source>  $sources
+     * @return list<array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
+     */
+    private function googleItems(SimpleXMLElement $xml, Collection $sources): array
+    {
+        $items = [];
 
         foreach ($xml->channel->item ?? [] as $item) {
             $sourceUrl = (string) ($item->source['url'] ?? '');
@@ -127,7 +162,7 @@ class NewsSearch
 
             if ($parsed !== null) {
                 $parsed['title'] = Str::of($parsed['title'])->replaceEnd(' - '.$sourceName, '')->toString();
-                $items->push($parsed);
+                $items[] = $parsed;
             }
         }
 
@@ -135,15 +170,30 @@ class NewsSearch
     }
 
     /**
-     * Google News date operator: a relative window, or a padded absolute range (results are filtered exactly afterwards).
+     * Google News queries with a date operator: one relative window, or padded absolute windows
+     * covering the range (results are filtered exactly afterwards).
+     *
+     * @return list<string>
      */
-    private function googleDateFilter(CarbonInterface $since, ?CarbonInterface $until): string
+    private function googleQueries(string $query, CarbonInterface $since, ?CarbonInterface $until): array
     {
         if ($until === null) {
-            return 'when:'.max(1, (int) ceil($since->diffInHours(now()) / 24)).'d';
+            return [$query.' when:'.max(1, (int) ceil($since->diffInHours(now()) / 24)).'d'];
         }
 
-        return 'after:'.$since->copy()->subDay()->format('Y-m-d').' before:'.$until->copy()->addDay()->format('Y-m-d');
+        $from = CarbonImmutable::instance($since)->startOfDay();
+        $to = CarbonImmutable::instance($until)->startOfDay();
+        // shortcut: very long ranges get wider windows to cap requests, so they can still miss items on busy topics.
+        $windowDays = max(self::ARCHIVE_WINDOW_DAYS, (int) ceil(((int) $from->diffInDays($to) + 1) / self::MAX_ARCHIVE_WINDOWS));
+        $queries = [];
+
+        for ($start = $from; $start->lessThanOrEqualTo($to); $start = $start->addDays($windowDays)) {
+            $end = $start->addDays($windowDays - 1);
+            $end = $end->greaterThan($to) ? $to : $end;
+            $queries[] = $query.' after:'.$start->subDay()->format('Y-m-d').' before:'.$end->addDay()->format('Y-m-d');
+        }
+
+        return $queries;
     }
 
     /**
@@ -217,23 +267,10 @@ class NewsSearch
     /**
      * @param  array<string, string>  $query
      */
-    private function fetchXml(string $url, array $query = []): ?SimpleXMLElement
-    {
-        $body = $this->fetchBody($url, $query);
-
-        return $body === null ? null : $this->parseXml($body, $url);
-    }
-
-    /**
-     * @param  array<string, string>  $query
-     */
     private function fetchBody(string $url, array $query = []): ?string
     {
         try {
-            $response = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
-                ->withUserAgent('Mozilla/5.0 (compatible; NewsBird/1.0)')
-                ->accept('application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.8')
-                ->get($url, $query);
+            $response = $this->withClientDefaults(Http::timeout(self::HTTP_TIMEOUT_SECONDS))->get($url, $query);
         } catch (Throwable $e) {
             Log::warning('News feed request errored', ['url' => $url, 'error' => $e->getMessage()]);
 
@@ -247,6 +284,13 @@ class NewsSearch
         }
 
         return $response->body();
+    }
+
+    private function withClientDefaults(PendingRequest $request): PendingRequest
+    {
+        return $request
+            ->withUserAgent('Mozilla/5.0 (compatible; NewsBird/1.0)')
+            ->accept('application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.8');
     }
 
     private function parseXml(string $body, string $url): ?SimpleXMLElement

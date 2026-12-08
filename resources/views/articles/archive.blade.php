@@ -11,13 +11,14 @@
     @else
         <form method="GET" action="{{ route('articles.archive') }}" class="glass-strong mt-6 flex flex-col gap-3 !rounded-3xl p-3 sm:flex-row" role="search">
             <label for="q" class="sr-only">Aranacak ifade</label>
-            <input id="q" name="q" type="search" value="{{ request('q', $current?->query) }}" placeholder="Örn. merkez bankası faiz" required maxlength="200" class="input !py-2.5">
+            <input id="q" name="q" type="search" value="{{ request('q', $current?->query) }}" placeholder='Örn. merkez bankası faiz veya "Ahmet Yılmaz"' required maxlength="200" class="input !py-2.5" aria-describedby="q-help">
             <label for="from" class="sr-only">Başlangıç tarihi</label>
             <input id="from" name="from" type="date" value="{{ request('from', $current?->from_date->toDateString()) }}" max="{{ today()->toDateString() }}" required class="input !py-2.5 sm:max-w-44">
             <label for="to" class="sr-only">Bitiş tarihi</label>
             <input id="to" name="to" type="date" value="{{ request('to', $current?->to_date->toDateString()) }}" max="{{ today()->toDateString() }}" required class="input !py-2.5 sm:max-w-44">
             <button type="submit" class="btn-primary">Ara</button>
         </form>
+        <p id="q-help" class="mt-2 px-3 text-xs text-white/45">Kişi veya kurum adlarını tırnak içinde yazın; tam ifade olarak aranır.</p>
         @if ($errors->any())
             <p class="field-error mt-3">{{ $errors->first() }}</p>
         @endif

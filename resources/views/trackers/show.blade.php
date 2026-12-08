@@ -54,7 +54,8 @@
                     @csrf @method('PATCH')
                     <div>
                         <label for="query" class="field-label">Aranacak ifade</label>
-                        <input id="query" name="query" type="text" value="{{ old('query', $tracker->query) }}" required minlength="2" maxlength="200" class="input">
+                        <input id="query" name="query" type="text" value="{{ old('query', $tracker->query) }}" required minlength="2" maxlength="200" class="input" aria-describedby="query-help">
+                        <p id="query-help" class="mt-1.5 text-xs text-white/45">Tam ifade için tırnak kullanın. Tüm kelimeler haberde geçmelidir.</p>
                         @error('query')<p class="field-error">{{ $message }}</p>@enderror
                     </div>
                     @include('partials.interval-picker', ['selected' => old('interval_hours', $tracker->interval_hours->value)])

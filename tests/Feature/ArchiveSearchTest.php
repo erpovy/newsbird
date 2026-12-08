@@ -49,7 +49,10 @@ class ArchiveSearchTest extends TestCase
             ->assertSee('Ocak faiz kararı')
             ->assertDontSee('Şubat faiz kararı');
 
-        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'faiz after:2023-12-31 before:2024-02-01'));
+        // January is queried in weekly windows: Jan 1-7 first, Jan 29-31 last.
+        Http::assertSentCount(5);
+        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'faiz after:2023-12-31 before:2024-01-08'));
+        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'faiz after:2024-01-28 before:2024-02-01'));
     }
 
     public function test_searches_are_saved_once_and_reopen_without_searching_again(): void
@@ -68,13 +71,26 @@ class ArchiveSearchTest extends TestCase
 
         $saved = $user->archiveSearches()->sole();
         $this->assertSame('faiz', $saved->query);
-        Http::assertSentCount(2);
+        Http::assertSentCount(10);
 
         $this->actingAs($user)->get(route('articles.archive'))->assertSee('Kayıtlı aramalar')->assertSee('1 haber');
         $this->actingAs($user)->get(route('articles.archive', ['saved' => $saved->id]))
             ->assertOk()
             ->assertSee('Ocak faiz kararı');
-        Http::assertSentCount(2);
+        Http::assertSentCount(10);
+    }
+
+    public function test_long_ranges_are_capped_at_26_google_queries(): void
+    {
+        Source::factory()->create(['domain' => 'aa.com.tr', 'feed_url' => null]);
+        Http::fake(['news.google.com/*' => Http::response($this->rss([]))]);
+
+        $this->actingAs($this->userOnPlan(true))
+            ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2020-01-01', 'to' => '2024-12-31']))
+            ->assertOk();
+
+        Http::assertSentCount(26);
+        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'before:2025-01-01'));
     }
 
     public function test_users_cannot_open_other_users_saved_searches(): void
