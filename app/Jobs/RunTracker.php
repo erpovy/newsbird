@@ -18,6 +18,11 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
      */
     private const MIN_LOOKBACK_HOURS = 24;
 
+    /**
+     * A tracker's first run looks further back so a new tracker starts with recent coverage, not an empty list.
+     */
+    private const FIRST_RUN_LOOKBACK_HOURS = 24 * 7;
+
     public int $tries = 2;
 
     public int $timeout = 120;
@@ -46,7 +51,9 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
     public function handle(NewsSearch $search): void
     {
         $tracker = $this->tracker;
-        $lookbackHours = max(self::MIN_LOOKBACK_HOURS, $tracker->interval_hours->value * 2);
+        $lookbackHours = $tracker->last_run_at === null
+            ? self::FIRST_RUN_LOOKBACK_HOURS
+            : max(self::MIN_LOOKBACK_HOURS, $tracker->interval_hours->value * 2);
 
         $found = $search->search($tracker->query, now()->subHours($lookbackHours));
 

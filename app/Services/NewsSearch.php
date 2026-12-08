@@ -232,6 +232,7 @@ class NewsSearch
         try {
             $response = Http::timeout(self::HTTP_TIMEOUT_SECONDS)
                 ->withUserAgent('Mozilla/5.0 (compatible; NewsBird/1.0)')
+                ->accept('application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.8')
                 ->get($url, $query);
         } catch (Throwable $e) {
             Log::warning('News feed request errored', ['url' => $url, 'error' => $e->getMessage()]);
