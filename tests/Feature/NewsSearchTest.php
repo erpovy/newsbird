@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Source;
 use App\Services\NewsSearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -64,21 +65,24 @@ class NewsSearchTest extends TestCase
         $this->assertSame('Faiz kararı açıklandı', $results->firstWhere('url', 'https://www.aa.com.tr/faiz-1')['title']);
     }
 
-    public function test_google_results_without_the_query_words_are_dropped(): void
+    public function test_plain_word_google_results_must_name_the_query_in_their_title(): void
     {
         Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
         $recent = now()->subHour()->toRfc2822String();
 
-        Http::fake([
-            'news.google.com/*' => Http::response($this->rss([
-                ['Emre Savaş gol attı - AA', 'https://www.aa.com.tr/emre', $recent, 'https://www.aa.com.tr'],
-                ['Ligde dev derbi heyecanı - AA', 'https://www.aa.com.tr/derbi', $recent, 'https://www.aa.com.tr'],
-            ])),
-        ]);
+        Http::fake(fn (Request $request) => Http::response($this->rss(str_contains(urldecode($request->url()), '"recep tayyip erdoğan"')
+            ? [['Cumhurbaşkanı Erdoğan konuştu - AA', 'https://www.aa.com.tr/phrase', $recent, 'https://www.aa.com.tr']]
+            : [
+                ['Recep Tayyip Erdoğan Ankarada - AA', 'https://www.aa.com.tr/title', $recent, 'https://www.aa.com.tr'],
+                ['Recep İvedik gişede - AA', 'https://www.aa.com.tr/loose', $recent, 'https://www.aa.com.tr'],
+            ])));
 
-        $results = app(NewsSearch::class)->search('emre savaş', now()->subDay());
+        $results = app(NewsSearch::class)->search('recep tayyip erdoğan', now()->subDay());
 
-        $this->assertSame(['https://www.aa.com.tr/emre'], $results->pluck('url')->all());
+        $this->assertSame(
+            ['https://www.aa.com.tr/phrase', 'https://www.aa.com.tr/title'],
+            $results->pluck('url')->sort()->values()->all(),
+        );
     }
 
     public function test_search_survives_failing_feeds(): void

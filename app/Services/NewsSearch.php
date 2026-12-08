@@ -110,17 +110,23 @@ class NewsSearch
      */
     private function searchGoogleNews(string $query, CarbonInterface $since, ?CarbonInterface $until, Collection $sources): Collection
     {
-        $queries = $this->googleQueries($query, $since, $until);
+        $requests = [];
+
+        foreach ($this->googleVariants($query) as [$variant, $titleQuery]) {
+            foreach ($this->googleQueries($variant, $since, $until) as $googleQuery) {
+                $requests[] = ['q' => $googleQuery, 'titleQuery' => $titleQuery];
+            }
+        }
 
         $responses = Http::pool(fn (Pool $pool): array => array_map(
-            fn (string $q) => $this->withClientDefaults($pool->timeout(self::HTTP_TIMEOUT_SECONDS))
-                ->get(self::GOOGLE_NEWS_URL, ['q' => $q, 'hl' => 'tr', 'gl' => 'TR', 'ceid' => 'TR:tr']),
-            $queries,
+            fn (array $request) => $this->withClientDefaults($pool->timeout(self::HTTP_TIMEOUT_SECONDS))
+                ->get(self::GOOGLE_NEWS_URL, ['q' => $request['q'], 'hl' => 'tr', 'gl' => 'TR', 'ceid' => 'TR:tr']),
+            $requests,
         ));
 
         $items = collect();
 
-        foreach ($responses as $response) {
+        foreach ($responses as $index => $response) {
             if (! $response instanceof Response || $response->failed()) {
                 Log::warning('News feed request failed', [
                     'url' => self::GOOGLE_NEWS_URL,
@@ -134,7 +140,7 @@ class NewsSearch
             $xml = $this->parseXml($response->body(), self::GOOGLE_NEWS_URL);
 
             if ($xml !== null) {
-                $items = $items->concat($this->googleItems($xml, $sources, $query));
+                $items = $items->concat($this->googleItems($xml, $sources, $requests[$index]['titleQuery']));
             }
         }
 
@@ -142,12 +148,30 @@ class NewsSearch
     }
 
     /**
-     * Google matches loosely (article body, related words), so items whose title lacks the query terms are dropped.
+     * Google honours quoted phrases but loosens plain words (any one word, related words), so plain-word
+     * results must show the query in their title. A multi-word query is also sent as a phrase, which finds
+     * articles that name it only in the body ("Recep Tayyip Erdoğan" in a story titled "Erdoğan ...").
      *
+     * @return list<array{0: string, 1: ?string}> Google query and the query its result titles must match (null: trust Google)
+     */
+    private function googleVariants(string $query): array
+    {
+        if (str_contains($query, '"')) {
+            return [[$query, null]];
+        }
+
+        if (count(self::terms($query)) > 1) {
+            return [['"'.$query.'"', null], [$query, $query]];
+        }
+
+        return [[$query, $query]];
+    }
+
+    /**
      * @param  Collection<int, Source>  $sources
      * @return list<array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
      */
-    private function googleItems(SimpleXMLElement $xml, Collection $sources, string $query): array
+    private function googleItems(SimpleXMLElement $xml, Collection $sources, ?string $titleQuery): array
     {
         $items = [];
 
@@ -165,7 +189,7 @@ class NewsSearch
             if ($parsed !== null) {
                 $parsed['title'] = Str::of($parsed['title'])->replaceEnd(' - '.$sourceName, '')->toString();
 
-                if (self::matches($query, $parsed['title'])) {
+                if ($titleQuery === null || self::matches($titleQuery, $parsed['title'])) {
                     $items[] = $parsed;
                 }
             }
