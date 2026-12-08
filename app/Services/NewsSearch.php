@@ -134,7 +134,7 @@ class NewsSearch
             $xml = $this->parseXml($response->body(), self::GOOGLE_NEWS_URL);
 
             if ($xml !== null) {
-                $items = $items->concat($this->googleItems($xml, $sources));
+                $items = $items->concat($this->googleItems($xml, $sources, $query));
             }
         }
 
@@ -142,10 +142,12 @@ class NewsSearch
     }
 
     /**
+     * Google matches loosely (article body, related words), so items whose title lacks the query terms are dropped.
+     *
      * @param  Collection<int, Source>  $sources
      * @return list<array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
      */
-    private function googleItems(SimpleXMLElement $xml, Collection $sources): array
+    private function googleItems(SimpleXMLElement $xml, Collection $sources, string $query): array
     {
         $items = [];
 
@@ -162,7 +164,10 @@ class NewsSearch
 
             if ($parsed !== null) {
                 $parsed['title'] = Str::of($parsed['title'])->replaceEnd(' - '.$sourceName, '')->toString();
-                $items[] = $parsed;
+
+                if (self::matches($query, $parsed['title'])) {
+                    $items[] = $parsed;
+                }
             }
         }
 

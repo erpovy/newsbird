@@ -64,6 +64,23 @@ class NewsSearchTest extends TestCase
         $this->assertSame('Faiz kararı açıklandı', $results->firstWhere('url', 'https://www.aa.com.tr/faiz-1')['title']);
     }
 
+    public function test_google_results_without_the_query_words_are_dropped(): void
+    {
+        Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
+        $recent = now()->subHour()->toRfc2822String();
+
+        Http::fake([
+            'news.google.com/*' => Http::response($this->rss([
+                ['Emre Savaş gol attı - AA', 'https://www.aa.com.tr/emre', $recent, 'https://www.aa.com.tr'],
+                ['Ligde dev derbi heyecanı - AA', 'https://www.aa.com.tr/derbi', $recent, 'https://www.aa.com.tr'],
+            ])),
+        ]);
+
+        $results = app(NewsSearch::class)->search('emre savaş', now()->subDay());
+
+        $this->assertSame(['https://www.aa.com.tr/emre'], $results->pluck('url')->all());
+    }
+
     public function test_search_survives_failing_feeds(): void
     {
         Source::factory()->create(['domain' => 'dw.com', 'feed_url' => 'https://rss.dw.com/feed']);
