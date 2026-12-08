@@ -105,6 +105,8 @@ class ArchiveSearchTest extends TestCase
         $this->assertStringContainsString('newsbird-merkez-bankasi-20240101-20240131.pdf', $response->headers->get('content-disposition'));
         $this->assertStringStartsWith('%PDF', $response->getContent());
         $this->assertStringContainsString('/URI (https://www.aa.com.tr/faiz-karari)', $response->getContent());
+        // The logo must stay a JPEG: dompdf needs the GD extension for PNGs, and production has no GD.
+        $this->assertStringContainsString('/DCTDecode', $response->getContent());
     }
 
     public function test_pdf_export_is_limited_to_own_searches_on_archive_plans(): void

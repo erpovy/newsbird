@@ -16,7 +16,7 @@
     </style>
 </head>
 <body>
-    <img src="{{ public_path('images/logo.png') }}" alt="newsbird" class="logo">
+    <img src="{{ public_path('images/logo-pdf.jpg') }}" alt="newsbird" class="logo">
     <h1>“{{ $search->query }}”</h1>
     <p class="meta">
         {{ $search->from_date->format('d.m.Y') }} – {{ $search->to_date->format('d.m.Y') }} · {{ count($search->results) }} haber · NewsBird
