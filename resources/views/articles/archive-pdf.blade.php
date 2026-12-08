@@ -5,6 +5,7 @@
     <title>“{{ $search->query }}” · NewsBird</title>
     <style>
         body { font-family: "DejaVu Sans", sans-serif; font-size: 11px; color: #1f2937; }
+        .logo { height: 40px; margin-bottom: 14px; }
         h1 { font-size: 16px; margin: 0 0 4px; }
         .meta { color: #6b7280; margin-bottom: 16px; }
         table { width: 100%; border-collapse: collapse; }
@@ -15,6 +16,7 @@
     </style>
 </head>
 <body>
+    <img src="{{ public_path('images/logo.png') }}" alt="newsbird" class="logo">
     <h1>“{{ $search->query }}”</h1>
     <p class="meta">
         {{ $search->from_date->format('d.m.Y') }} – {{ $search->to_date->format('d.m.Y') }} · {{ count($search->results) }} haber · NewsBird
