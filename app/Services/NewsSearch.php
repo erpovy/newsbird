@@ -268,15 +268,33 @@ class NewsSearch
                     'status' => $response instanceof Response ? $response->status() : null,
                     'error' => $response instanceof Throwable ? $response->getMessage() : null,
                 ]);
+                $source->markFeedFailed(match (true) {
+                    $response instanceof Response => 'HTTP '.$response->status(),
+                    $response instanceof Throwable => $response->getMessage(),
+                    default => 'Yanıt alınamadı',
+                });
 
                 continue;
             }
 
             $xml = $this->parseXml($response->body(), (string) $source->feed_url);
 
-            if ($xml !== null) {
-                $added += FeedItem::insertOrIgnore($this->feedRows($xml, $source));
+            if ($xml === null) {
+                $source->markFeedFailed('Geçersiz XML');
+
+                continue;
             }
+
+            $rows = $this->feedRows($xml, $source);
+
+            if ($rows === []) {
+                $source->markFeedFailed('Feed\'de haber yok');
+
+                continue;
+            }
+
+            $added += FeedItem::insertOrIgnore($rows);
+            $source->markFeedOk();
         }
 
         return $added;

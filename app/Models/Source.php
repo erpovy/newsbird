@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 
 #[Fillable(['name', 'domain', 'feed_url', 'is_active'])]
 class Source extends Model
@@ -23,7 +24,33 @@ class Source extends Model
     {
         return [
             'is_active' => 'boolean',
+            'feed_ok_at' => 'datetime',
+            'feed_failures' => 'integer',
         ];
+    }
+
+    /**
+     * Whether the last feed fetch worked. Sources without a feed count as healthy.
+     */
+    public function isFeedHealthy(): bool
+    {
+        return $this->feed_failures === 0;
+    }
+
+    /**
+     * Record a fetch that returned at least one article.
+     */
+    public function markFeedOk(): void
+    {
+        $this->forceFill(['feed_ok_at' => now(), 'feed_failures' => 0, 'feed_error' => null])->save();
+    }
+
+    /**
+     * Record a failed fetch; consecutive failures add up until the next success.
+     */
+    public function markFeedFailed(string $error): void
+    {
+        $this->forceFill(['feed_failures' => $this->feed_failures + 1, 'feed_error' => Str::limit($error, 250)])->save();
     }
 
     /**

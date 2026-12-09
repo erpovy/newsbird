@@ -2,6 +2,14 @@
     <h1 class="text-3xl font-semibold tracking-tight text-white">Güvenilir kaynaklar</h1>
     <p class="mt-2 max-w-2xl text-sm text-white/55">Yalnızca bu listedeki alan adlarından gelen haberler kullanıcılara gösterilir. RSS adresi olan kaynaklar ayrıca doğrudan taranır.</p>
 
+    @php($failingCount = $sources->filter(fn ($source) => $source->feed_url && ! $source->isFeedHealthy())->count())
+    @if ($failingCount > 0)
+        <div role="alert" class="glass-strong mt-6 flex items-center gap-3 !rounded-2xl border border-rose-400/30 px-4 py-3 text-sm text-white">
+            <span class="grid size-6 shrink-0 place-items-center rounded-full bg-rose-400/20 text-rose-300" aria-hidden="true">!</span>
+            {{ $failingCount }} kaynağın RSS feed'i hata veriyor. Bu kaynaklardan yeni haber gelmiyor; RSS adresini kontrol edin.
+        </div>
+    @endif
+
     <form method="POST" action="{{ route('admin.sources.store') }}" class="glass-strong mt-6 grid gap-3 !rounded-3xl p-4 sm:grid-cols-[1fr_1fr_1.5fr_auto]">
         @csrf
         <div>
@@ -25,7 +33,7 @@
     <div class="glass mt-6 overflow-x-auto p-2">
         <table class="w-full text-left text-sm">
             <thead class="text-[11px] tracking-wide text-white/50 uppercase">
-                <tr><th class="px-4 py-3">Kaynak</th><th class="px-4 py-3">Alan adı</th><th class="px-4 py-3">RSS</th><th class="px-4 py-3">Durum</th><th class="px-4 py-3"><span class="sr-only">İşlemler</span></th></tr>
+                <tr><th class="px-4 py-3">Kaynak</th><th class="px-4 py-3">Alan adı</th><th class="px-4 py-3">RSS</th><th class="px-4 py-3">Feed sağlığı</th><th class="px-4 py-3">Durum</th><th class="px-4 py-3"><span class="sr-only">İşlemler</span></th></tr>
             </thead>
             <tbody class="divide-y divide-white/[0.06]">
                 @foreach ($sources as $source)
@@ -33,6 +41,20 @@
                         <td class="px-4 py-3 font-medium text-white">{{ $source->name }}</td>
                         <td class="px-4 py-3 text-white/70">{{ $source->domain }}</td>
                         <td class="max-w-56 truncate px-4 py-3 text-xs text-white/50">{{ $source->feed_url ?? '—' }}</td>
+                        <td class="px-4 py-3 text-xs">
+                            @if (! $source->feed_url)
+                                <span class="text-white/40">—</span>
+                            @elseif (! $source->isFeedHealthy())
+                                <span class="font-semibold text-rose-300">{{ $source->feed_failures }} kez başarısız</span>
+                                <span class="block max-w-56 truncate text-white/50" title="{{ $source->feed_error }}">{{ $source->feed_error }}</span>
+                                <span class="block text-white/40">Son başarılı: {{ $source->feed_ok_at?->diffForHumans() ?? 'hiç' }}</span>
+                            @elseif ($source->feed_ok_at)
+                                <span class="text-emerald-300">Çalışıyor</span>
+                                <span class="block text-white/40">{{ $source->feed_ok_at->diffForHumans() }}</span>
+                            @else
+                                <span class="text-white/40">Henüz taranmadı</span>
+                            @endif
+                        </td>
                         <td class="px-4 py-3">
                             <span @class(['chip', 'chip-live' => $source->is_active, 'chip-paused' => ! $source->is_active])>{{ $source->is_active ? 'Aktif' : 'Kapalı' }}</span>
                         </td>
