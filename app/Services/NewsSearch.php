@@ -31,6 +31,8 @@ class NewsSearch
 
     private const HTTP_TIMEOUT_SECONDS = 15;
 
+    private const FUTURE_DATE_TOLERANCE_MINUTES = 10;
+
     /**
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
      */
@@ -233,6 +235,11 @@ class NewsSearch
         try {
             // Convert to app timezone: Eloquent stores the wall-clock time as-is.
             $publishedAt = CarbonImmutable::parse($date)->setTimezone(config('app.timezone'));
+
+            // Some feeds (CNN Türk) label local Istanbul time as GMT; a future date means its wall clock is local.
+            if ($publishedAt->greaterThan(now()->addMinutes(self::FUTURE_DATE_TOLERANCE_MINUTES))) {
+                $publishedAt = CarbonImmutable::parse($publishedAt->utc()->format('Y-m-d H:i:s'), config('app.timezone'));
+            }
         } catch (Throwable) {
             return null;
         }

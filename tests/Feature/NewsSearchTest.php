@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Source;
 use App\Services\NewsSearch;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -76,6 +77,23 @@ class NewsSearchTest extends TestCase
         $search = app(NewsSearch::class);
         $this->assertSame(['https://www.dw.com/erdogan'], $search->search('"recep tayyip erdoğan"', now()->subDay())->pluck('url')->all());
         $this->assertCount(0, $search->search('emre', now()->subDay()));
+    }
+
+    public function test_local_time_mislabelled_as_gmt_is_read_as_app_time(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-09 15:30:00', 'UTC'));
+        Source::factory()->create(['domain' => 'cnnturk.com', 'feed_url' => 'https://www.cnnturk.com/feed']);
+
+        Http::fake(['www.cnnturk.com/*' => Http::response($this->rss([
+            ['Faiz kararı', 'https://www.cnnturk.com/faiz', 'Wed, 09 Dec 2026 18:11:40 GMT'],
+            ['Eski faiz haberi', 'https://www.cnnturk.com/eski', 'Wed, 09 Dec 2026 12:00:00 GMT'],
+        ]))]);
+
+        app(NewsSearch::class)->ingestFeeds();
+        $results = app(NewsSearch::class)->search('faiz', now()->subDay());
+
+        $this->assertSame('2026-12-09 15:11:40', $results->firstWhere('url', 'https://www.cnnturk.com/faiz')['published_at']->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-12-09 12:00:00', $results->firstWhere('url', 'https://www.cnnturk.com/eski')['published_at']->utc()->format('Y-m-d H:i:s'));
     }
 
     public function test_search_survives_failing_feeds(): void
