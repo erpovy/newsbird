@@ -13,6 +13,9 @@ Schedule::command('feeds:ingest')->everyTenMinutes()->withoutOverlapping(10);
 // Fill the archive from the sources' sitemaps in small batches; once caught up it only rereads changed files.
 Schedule::command('archive:crawl')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
 
+// Sitemap entries edited after their month only know that month; read their pages for the real date.
+Schedule::command('archive:fill-dates')->everyMinute()->withoutOverlapping(10)->runInBackground();
+
 Schedule::command('trackers:dispatch-due')->everyMinute()->withoutOverlapping();
 
 // No supervisor on shared hosting: drain the database queue every minute instead.

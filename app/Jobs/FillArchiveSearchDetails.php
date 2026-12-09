@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\ArchiveSearch;
 use App\Models\FeedItem;
 use App\Services\SitemapArchive;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -62,6 +63,8 @@ class FillArchiveSearchDetails implements ShouldBeUnique, ShouldQueue
             ->each(fn ($batch) => $archive->fillDetails($batch->values()));
 
         $items = FeedItem::query()->whereIn('url_hash', $hashes)->get()->keyBy('url_hash');
+        $from = $this->archiveSearch->from_date->startOfDay();
+        $to = $this->archiveSearch->to_date->endOfDay();
 
         $updated = collect($results)
             ->map(function (array $result) use ($items): array {
@@ -73,6 +76,8 @@ class FillArchiveSearchDetails implements ShouldBeUnique, ShouldQueue
                     'published_at' => $item->published_at->toIso8601String(),
                 ];
             })
+            // A sitemap date may have been an estimate; the page's real date can fall outside the searched range.
+            ->filter(fn (array $result): bool => CarbonImmutable::parse($result['published_at'])->between($from, $to))
             ->sortByDesc('published_at')
             ->values()
             ->all();

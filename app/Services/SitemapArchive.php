@@ -167,7 +167,7 @@ class SitemapArchive
                 'title' => $title !== null ? Str::limit($title, 490) : null,
                 'search_text' => $title !== null ? NewsSearch::indexText($title.' '.self::slugWords($item->url)) : null,
                 'published_at' => $publishedAt,
-            ]) + ['needs_details' => false])->save();
+            ]) + ['needs_details' => false, 'date_is_estimate' => false])->save();
         }
     }
 
@@ -259,7 +259,7 @@ class SitemapArchive
             $news = $entry->children(self::NEWS_NAMESPACE)->news;
             $newsTitle = trim(html_entity_decode((string) ($news->title ?? ''), ENT_QUOTES | ENT_HTML5));
             $title = $newsTitle !== '' ? $newsTitle : self::slugTitle($url);
-            $publishedAt = self::date((string) ($news->publication_date ?? '')) ?? self::date((string) $entry->lastmod) ?? $period;
+            [$publishedAt, $isEstimate] = self::entryDate($entry, $news, $period);
 
             if (! Str::startsWith($url, ['http://', 'https://']) || $title === '' || $publishedAt === null || $publishedAt->lessThan($since)) {
                 continue;
@@ -273,16 +273,67 @@ class SitemapArchive
                 // A slug-based title already is the slug's words; index them once.
                 'search_text' => NewsSearch::indexText($newsTitle !== '' ? $newsTitle.' '.self::slugWords($url) : $title),
                 'published_at' => $publishedAt,
-                'needs_details' => $newsTitle === '',
+                'needs_details' => $newsTitle === '' || $isEstimate,
+                'date_is_estimate' => $isEstimate,
                 'created_at' => now(),
             ];
         }
 
         foreach (array_chunk(array_values($rows), self::INSERT_CHUNK) as $chunk) {
             FeedItem::insertOrIgnore($chunk);
+            $this->correctUnreadDates($chunk);
         }
 
         return count($rows);
+    }
+
+    /**
+     * An entry's date: Google News' publication date, else lastmod. In a monthly file, a lastmod outside the month is
+     * a later edit; the article dates from that month, so it gets the month's last moment (no later than now) as an estimate.
+     *
+     * @return array{0: ?CarbonImmutable, 1: bool}
+     */
+    private static function entryDate(SimpleXMLElement $entry, ?SimpleXMLElement $news, ?CarbonImmutable $period): array
+    {
+        $newsDate = self::date((string) ($news->publication_date ?? ''));
+
+        if ($newsDate !== null) {
+            return [$newsDate, false];
+        }
+
+        $lastmod = self::date((string) $entry->lastmod);
+
+        if ($period === null) {
+            return [$lastmod, false];
+        }
+
+        if ($lastmod !== null && $lastmod->isSameMonth($period)) {
+            return [$lastmod, false];
+        }
+
+        return [$period->endOfMonth()->startOfSecond()->min(now()->toImmutable()->startOfSecond()), true];
+    }
+
+    /**
+     * Entries stored before (with an edit date) whose page was not read yet take the date read from the sitemap now.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function correctUnreadDates(array $rows): void
+    {
+        $byHash = collect($rows)->keyBy('url_hash');
+
+        FeedItem::query()
+            ->whereIn('url_hash', $byHash->keys())
+            ->where('needs_details', true)
+            ->get(['id', 'url_hash', 'published_at', 'date_is_estimate'])
+            ->each(function (FeedItem $item) use ($byHash): void {
+                $row = $byHash[$item->url_hash];
+
+                if (! $item->published_at->equalTo($row['published_at']) || $item->date_is_estimate !== $row['date_is_estimate']) {
+                    FeedItem::whereKey($item->id)->update(['published_at' => $row['published_at'], 'date_is_estimate' => $row['date_is_estimate']]);
+                }
+            });
     }
 
     /**
