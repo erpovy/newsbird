@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\FillArchiveSearchDetails;
 use App\Models\ArchiveSearch;
+use App\Models\FeedItem;
 use App\Models\User;
 use App\Services\NewsSearch;
 use Carbon\CarbonImmutable;
@@ -74,6 +76,15 @@ class ArchiveSearchController extends Controller
             ->firstOrNew();
         $saved->fill(['query' => $query, 'from_date' => $from, 'to_date' => $to, 'results' => $results])->save();
         $saved->touch();
+
+        $hasGuessedTitles = FeedItem::query()
+            ->whereIn('url_hash', array_map(fn (array $result): string => sha1($result['url']), $results))
+            ->where('needs_details', true)
+            ->exists();
+
+        if ($hasGuessedTitles) {
+            FillArchiveSearchDetails::dispatch($saved);
+        }
 
         $oldIds = $user->archiveSearches()->latest('updated_at')->pluck('id')->slice(self::MAX_SAVED_SEARCHES);
 

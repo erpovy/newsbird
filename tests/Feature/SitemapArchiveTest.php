@@ -11,6 +11,7 @@ use App\Services\SitemapArchive;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -179,6 +180,61 @@ class SitemapArchiveTest extends TestCase
         $item = FeedItem::where('url', 'like', '%asgin%')->sole();
         $this->assertFalse($item->needs_details);
         $this->assertSame('2025-10-13 06:30', $item->published_at->utc()->format('Y-m-d H:i'));
+    }
+
+    public function test_saved_search_gets_real_titles_for_results_beyond_the_first_page_in_the_background(): void
+    {
+        $source = Source::factory()->create(['name' => 'Sözcü', 'domain' => 'sozcu.com.tr']);
+        $urls = collect(range(1, 25))->map(fn (int $n): string => "https://www.sozcu.com.tr/merkez-bankasi-haberi-{$n}-p{$n}");
+        $urls->each(fn (string $url, int $index) => FeedItem::create([
+            'source_id' => $source->id,
+            'url' => $url,
+            'url_hash' => sha1($url),
+            'title' => 'Merkez bankasi haberi',
+            'search_text' => ' merkez bankasi haberi ',
+            'published_at' => now()->subDays($index + 1),
+            'needs_details' => true,
+        ]));
+
+        Http::fake([
+            'www.bing.com/*' => Http::response('', 500),
+            'www.sozcu.com.tr/*' => fn (Request $request) => Http::response(
+                '<html><head><title>Merkez Bankası haberi '.Str::afterLast($request->url(), '-p').' - Sözcü Gazetesi</title></head></html>',
+            ),
+        ]);
+        $user = User::factory()->create(['plan_id' => Plan::factory()->create(['price_monthly' => 14900, 'has_archive_search' => true])->id]);
+
+        $this->actingAs($user)
+            ->get(route('articles.archive', ['q' => '"merkez bankası"', 'from' => '2026-10-01', 'to' => '2026-12-08']))
+            ->assertOk();
+
+        $results = collect($user->archiveSearches()->sole()->results);
+        $this->assertCount(25, $results);
+        $this->assertSame([], $results->pluck('title')->reject(fn (string $title): bool => str_starts_with($title, 'Merkez Bankası haberi '))->all());
+        $this->assertSame('Merkez Bankası haberi 25', $results->last()['title']);
+        $this->assertSame(0, FeedItem::where('needs_details', true)->count());
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function siteNameCases(): array
+    {
+        return [
+            'dash and newspaper word' => ['Rezervler azaldı - Sözcü Gazetesi', 'Rezervler azaldı'],
+            'pipe and caps' => ['Gözler TBMM\'de | SÖZCÜ', 'Gözler TBMM\'de'],
+            'domain' => ['Rezervler azaldı - sozcu.com.tr', 'Rezervler azaldı'],
+            'other ending kept' => ['Arjantin kazandı - Dünya Kupası', 'Arjantin kazandı - Dünya Kupası'],
+            'no separator' => ['Sözcü yazarı açıkladı', 'Sözcü yazarı açıkladı'],
+        ];
+    }
+
+    #[DataProvider('siteNameCases')]
+    public function test_site_name_is_dropped_from_page_titles(string $title, string $expected): void
+    {
+        $source = new Source(['name' => 'Sözcü', 'domain' => 'sozcu.com.tr']);
+
+        $this->assertSame($expected, SitemapArchive::withoutSiteName($title, $source));
     }
 
     /**

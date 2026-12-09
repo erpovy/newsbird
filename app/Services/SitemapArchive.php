@@ -44,6 +44,11 @@ class SitemapArchive
     private const PAGE_CONCURRENCY = 8;
 
     /**
+     * Words that decorate a site name in page titles ("Sözcü Gazetesi", "Ekonomim.com", "Son Dakika Haberleri").
+     */
+    private const SITE_NAME_FILLER = ['gazetesi', 'gazete', 'haber', 'haberleri', 'haberler', 'son', 'dakika', 'online', 'tv', 'www', 'com', 'tr', 'net', 'org'];
+
+    /**
      * Sitemaps of things that are not articles (photos, listings, people, utility pages). Video pages are kept: TV news sites publish much of their news as video.
      */
     private const SKIPPED_SITEMAPS = '/gallery|galeri|image|photo|foto|podcast|categor|kategori|tag|etiket|author|yazar|writer|person|topic|static|pages|schedule|programme|eczane|lettered|external|ai-translated|liveblog'
@@ -134,6 +139,8 @@ class SitemapArchive
             return;
         }
 
+        $items->loadMissing('source');
+
         $responses = Http::pool(fn (Pool $pool): array => $items->map(
             fn (FeedItem $item) => $pool->withUserAgent(NewsSearch::USER_AGENT)->timeout(self::PAGE_TIMEOUT_SECONDS)->get($item->url),
         )->all(), concurrency: self::PAGE_CONCURRENCY);
@@ -148,6 +155,7 @@ class SitemapArchive
 
             $html = $response->successful() ? $response->body() : '';
             $title = self::pageTitle($html);
+            $title = $title !== null ? self::withoutSiteName($title, $item->source) : null;
             $publishedAt = self::pagePublishedAt($html);
 
             $item->forceFill(array_filter([
@@ -386,6 +394,33 @@ class SitemapArchive
         $title = $title !== null ? trim(html_entity_decode(strip_tags($title), ENT_QUOTES | ENT_HTML5)) : '';
 
         return $title !== '' ? $title : null;
+    }
+
+    /**
+     * Page titles often end with the site's name ("... - Sözcü Gazetesi", "... | STAR"). That last part is dropped
+     * only when, apart from words like "gazetesi" or "com", it is exactly the source name or domain, so a title like
+     * "... - Dünya Kupası" on the Dünya newspaper keeps its ending.
+     */
+    public static function withoutSiteName(string $title, Source $source): string
+    {
+        if (! preg_match('/^(.+?)\s+[-|–—]+\s+([^-|–—]+)$/u', $title, $match)) {
+            return $title;
+        }
+
+        $suffix = self::nameWords($match[2]);
+        $isSiteName = $suffix !== '' && in_array($suffix, [
+            self::nameWords($source->name),
+            self::nameWords(Str::before(Source::bareDomain($source->domain), '.')),
+        ], true);
+
+        return $isSiteName ? trim($match[1]) : $title;
+    }
+
+    private static function nameWords(string $name): string
+    {
+        $words = preg_split('/[^a-z0-9]+/', Str::lower(Str::ascii($name)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return implode(' ', array_diff($words, self::SITE_NAME_FILLER));
     }
 
     private static function pagePublishedAt(string $html): ?CarbonImmutable
