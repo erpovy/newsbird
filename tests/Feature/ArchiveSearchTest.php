@@ -154,7 +154,7 @@ class ArchiveSearchTest extends TestCase
     {
         $plan = Plan::factory()->create(['min_interval_hours' => 6]);
         $admin = User::factory()->create(['is_admin' => true]);
-        $fields = ['name' => $plan->name, 'price' => 0, 'max_trackers' => 3, 'min_interval_hours' => 6];
+        $fields = ['name' => $plan->name, 'price' => 0, 'max_trackers' => 3, 'max_members' => 1, 'min_interval_hours' => 6];
 
         $this->actingAs($admin)->patch(route('admin.plans.update', $plan), [...$fields, 'has_archive_search' => '1'])->assertRedirect();
         $this->assertTrue($plan->fresh()->allowsArchiveSearch());
@@ -169,7 +169,7 @@ class ArchiveSearchTest extends TestCase
         $admin = User::factory()->create(['is_admin' => true]);
 
         $this->actingAs($admin)->patch(route('admin.plans.update', $plan), [
-            'name' => $plan->name, 'price' => 0, 'max_trackers' => 3, 'min_interval_hours' => 6,
+            'name' => $plan->name, 'price' => 0, 'max_trackers' => 3, 'max_members' => 1, 'min_interval_hours' => 6,
             'features' => "  Öncelikli destek \r\n\r\nHaftalık rapor\n",
         ])->assertRedirect();
 

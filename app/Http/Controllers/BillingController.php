@@ -157,6 +157,10 @@ class BillingController extends Controller
             return to_route('plans.index')->withErrors(['payment' => 'Bu plan şu anda online satın alınamıyor.']);
         }
 
+        if ($request->user()->isTeamGuest()) {
+            return to_route('plans.index')->withErrors(['payment' => 'Takım planını yalnızca takım sahibi değiştirebilir.']);
+        }
+
         if ($request->user()->activeSubscription() !== null) {
             return to_route('plans.index')->withErrors(['payment' => 'Zaten aktif bir aboneliğiniz var; planı bu sayfadan değiştirebilirsiniz.']);
         }

@@ -26,6 +26,9 @@ class DeleteUser
         }
 
         DB::transaction(function () use ($user): void {
+            // An owner's team and shared trackers go with them; members fall back to their own accounts.
+            $user->ownedTeam?->members()->whereKeyNot($user->id)->get()->each(fn (User $member) => $member->leaveTeam());
+
             DB::table('sessions')->where('user_id', $user->id)->delete();
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();
             $user->delete();

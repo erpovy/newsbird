@@ -4,6 +4,13 @@
         Şu an <strong class="text-white">{{ $currentPlan->name }}</strong> planındasınız · {{ $trackerCount }} / {{ $currentPlan->max_trackers }} görev kullanılıyor.
     </p>
 
+    @if (auth()->user()->isTeamGuest())
+        <p class="glass mt-6 !rounded-3xl px-5 py-4 text-sm text-white/75">
+            <strong class="text-white">{{ auth()->user()->team->name }}</strong> takımındasınız; planı takım sahibi
+            ({{ auth()->user()->team->owner->name }}) yönetir.
+        </p>
+    @endif
+
     @if ($latestSubscription)
         <section class="glass mt-6 flex flex-wrap items-center gap-4 !rounded-3xl px-5 py-4" aria-label="Abonelik durumu">
             <div class="min-w-0 flex-1 text-sm">
@@ -39,7 +46,7 @@
                 $isCurrent = $plan->id === $currentPlan->id;
                 $cta = match (true) {
                     $isCurrent => '<span class="btn-glass w-full opacity-70">Mevcut planınız</span>',
-                    ! $plan->isPurchasable() => '',
+                    ! $plan->isPurchasable(), auth()->user()->isTeamGuest() => '',
                     $activeSubscription !== null => '<form method="POST" action="'.e(route('billing.upgrade', $plan)).'" onsubmit="return confirm(\''.e($plan->name).' planına geçilsin mi? Yeni ücret hemen geçerli olur.\')">'.csrf_field().'<button type="submit" class="btn-primary w-full">'.e($plan->name).' plana geç</button></form>',
                     default => '<a href="'.e(route('billing.checkout', $plan)).'" class="btn-primary w-full">Abone ol</a>',
                 };

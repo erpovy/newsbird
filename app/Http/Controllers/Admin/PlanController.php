@@ -43,6 +43,7 @@ class PlanController extends Controller
             'name' => ['required', 'string', 'max:50'],
             'price' => ['required', 'numeric', 'min:0', 'max:'.($plan->is_default ? 0 : 100000)],
             'max_trackers' => ['required', 'integer', 'min:1', 'max:1000'],
+            'max_members' => ['required', 'integer', 'min:1', 'max:500'],
             'min_interval_hours' => ['required', Rule::enum(TrackerInterval::class)],
             'has_archive_search' => ['boolean'],
             'features' => ['nullable', 'string', 'max:1000'],
@@ -52,6 +53,7 @@ class PlanController extends Controller
             'name' => $data['name'],
             'price_monthly' => (int) round($data['price'] * 100),
             'max_trackers' => $data['max_trackers'],
+            'max_members' => $data['max_members'],
             'min_interval_hours' => $data['min_interval_hours'],
             'has_archive_search' => $request->boolean('has_archive_search'),
             'features' => $this->featureLines($data['features'] ?? ''),
@@ -67,7 +69,7 @@ class PlanController extends Controller
 
         $plan->save();
 
-        if ($plan->wasChanged(['max_trackers', 'min_interval_hours'])) {
+        if ($plan->wasChanged(['max_trackers', 'max_members', 'min_interval_hours'])) {
             $this->enforceLimits($plan);
         }
 

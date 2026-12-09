@@ -18,7 +18,7 @@ class PlanController extends Controller
         return view('plans', [
             'plans' => Plan::orderBy('sort_order')->get(),
             'currentPlan' => $user->currentPlan(),
-            'trackerCount' => $user->trackers()->count(),
+            'trackerCount' => $user->account()->trackers()->count(),
             'activeSubscription' => $user->activeSubscription(),
             'latestSubscription' => $user->subscriptions()->with('plan')->where('status', '!=', 'pending')->latest()->first(),
             'payments' => $user->payments()->latest()->latest('id')->limit(24)->get(),

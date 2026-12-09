@@ -19,6 +19,7 @@
                         ['articles.index', 'Geçmiş'],
                         ['articles.archive', 'Tarihli arama'],
                         ['plans.index', 'Planlar'],
+                        ['team.index', 'Takım'],
                         ['settings', 'Ayarlar'],
                     ];
                 @endphp

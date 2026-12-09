@@ -90,7 +90,7 @@ class AdminTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.plans.index'))->assertOk()->assertSee($pro->name);
         $this->actingAs($admin)->patch(route('admin.plans.update', $pro), [
-            'name' => 'Pro+', 'price' => '199.50', 'max_trackers' => 20, 'min_interval_hours' => 3,
+            'name' => 'Pro+', 'price' => '199.50', 'max_trackers' => 20, 'max_members' => 1, 'min_interval_hours' => 3,
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $pro->refresh();
@@ -108,7 +108,7 @@ class AdminTest extends TestCase
         $this->mock(IyzicoGateway::class, fn (MockInterface $mock) => $mock->shouldReceive('createPricingPlan')->andThrow(new IyzicoException('hata')));
 
         $this->actingAs($admin)->patch(route('admin.plans.update', $pro), [
-            'name' => $pro->name, 'price' => '199', 'max_trackers' => 3, 'min_interval_hours' => 6,
+            'name' => $pro->name, 'price' => '199', 'max_trackers' => 3, 'max_members' => 1, 'min_interval_hours' => 6,
         ])->assertSessionHasErrors('price');
 
         $this->assertSame(14900, $pro->fresh()->price_monthly);
@@ -118,18 +118,18 @@ class AdminTest extends TestCase
     public function test_lowering_plan_limits_pauses_extra_trackers_and_default_plan_stays_free(): void
     {
         $admin = User::factory()->admin()->create();
-        $free = Plan::factory()->create(['is_default' => true, 'max_trackers' => 3, 'min_interval_hours' => 6]);
+        $free = Plan::factory()->create(['is_default' => true, 'max_trackers' => 3, 'max_members' => 1, 'min_interval_hours' => 6]);
         $customer = User::factory()->create(['plan_id' => null]);
         Tracker::factory()->count(3)->for($customer)->create(['interval_hours' => TrackerInterval::SixHours, 'is_active' => true]);
 
         $this->mock(IyzicoGateway::class, fn (MockInterface $mock) => $mock->shouldNotReceive('createPricingPlan'));
 
         $this->actingAs($admin)->patch(route('admin.plans.update', $free), [
-            'name' => $free->name, 'price' => '49', 'max_trackers' => 1, 'min_interval_hours' => 12,
+            'name' => $free->name, 'price' => '49', 'max_trackers' => 1, 'max_members' => 1, 'min_interval_hours' => 12,
         ])->assertSessionHasErrors('price');
 
         $this->actingAs($admin)->patch(route('admin.plans.update', $free), [
-            'name' => $free->name, 'price' => '0', 'max_trackers' => 1, 'min_interval_hours' => 12,
+            'name' => $free->name, 'price' => '0', 'max_trackers' => 1, 'max_members' => 1, 'min_interval_hours' => 12,
         ])->assertSessionHasNoErrors();
 
         $this->assertSame(1, $customer->trackers()->where('is_active', true)->count());

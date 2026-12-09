@@ -24,8 +24,23 @@ class TrackerFactory extends Factory
             'query' => fake()->words(2, true),
             'interval_hours' => TrackerInterval::SixHours,
             'is_active' => true,
-            'email_notifications' => true,
             'next_run_at' => null,
         ];
+    }
+
+    /**
+     * The owner gets e-mails by default, like a tracker created from the dashboard.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(fn (Tracker $tracker) => $tracker->recipients()->attach($tracker->user_id));
+    }
+
+    /**
+     * A tracker nobody gets e-mails for.
+     */
+    public function withoutEmails(): static
+    {
+        return $this->afterCreating(fn (Tracker $tracker) => $tracker->recipients()->detach());
     }
 }

@@ -14,10 +14,12 @@ class DashboardController extends Controller
     public function __invoke(Request $request): View
     {
         $user = $request->user();
+        $account = $user->account();
         $plan = $user->currentPlan();
 
-        $trackers = $user->trackers()
+        $trackers = $account->trackers()
             ->withCount('articles')
+            ->withExists(['recipients as email_notifications' => fn ($query) => $query->whereKey($user->id)])
             ->latest()
             ->get();
 
@@ -26,10 +28,10 @@ class DashboardController extends Controller
             'trackers' => $trackers,
             'intervals' => TrackerInterval::cases(),
             'allowedIntervals' => $plan->allowedIntervals(),
-            'recentArticles' => $user->articles()->with('tracker')->latest('published_at')->limit(8)->get(),
+            'recentArticles' => $account->articles()->with('tracker')->latest('published_at')->limit(8)->get(),
             'stats' => [
                 'active' => $trackers->where('is_active', true)->count(),
-                'today' => $user->articles()->where('articles.created_at', '>=', today())->count(),
+                'today' => $account->articles()->where('articles.created_at', '>=', today())->count(),
                 'total' => $trackers->sum('articles_count'),
             ],
         ]);

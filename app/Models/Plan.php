@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'slug', 'price_monthly', 'iyzico_pricing_plan_reference', 'max_trackers', 'min_interval_hours', 'has_archive_search', 'features', 'is_default', 'sort_order'])]
+#[Fillable(['name', 'slug', 'price_monthly', 'iyzico_pricing_plan_reference', 'max_trackers', 'max_members', 'min_interval_hours', 'has_archive_search', 'features', 'is_default', 'sort_order'])]
 class Plan extends Model
 {
     /** @use HasFactory<PlanFactory> */
@@ -25,6 +25,7 @@ class Plan extends Model
         return [
             'price_monthly' => 'integer',
             'max_trackers' => 'integer',
+            'max_members' => 'integer',
             'min_interval_hours' => 'integer',
             'has_archive_search' => 'boolean',
             'features' => 'array',

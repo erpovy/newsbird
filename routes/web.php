@@ -13,6 +13,8 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IyzicoWebhookController;
 use App\Http\Controllers\PlanController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TeamController;
+use App\Http\Controllers\TeamInvitationController;
 use App\Http\Controllers\TrackerController;
 use App\Models\Plan;
 use Illuminate\Support\Facades\Route;
@@ -31,6 +33,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/archive-search/{archiveSearch}', [ArchiveSearchController::class, 'destroy'])->name('articles.archive.destroy');
     Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
+
+    Route::controller(TeamController::class)->prefix('team')->name('team.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/invitations', 'invite')->middleware('throttle:20,1')->name('invitations.store');
+        Route::delete('/invitations/{invitation}', 'revoke')->name('invitations.destroy');
+        Route::patch('/members/{member}', 'updateRole')->name('members.update');
+        Route::delete('/members/{member}', 'remove')->name('members.destroy');
+        Route::post('/leave', 'leave')->name('leave');
+    });
+    Route::get('/team/join/{token}', [TeamInvitationController::class, 'show'])->name('team.invitations.show');
+    Route::post('/team/join/{token}', [TeamInvitationController::class, 'accept'])->middleware('throttle:10,1')->name('team.invitations.accept');
     Route::delete('/settings/account', [SettingsController::class, 'destroy'])->middleware('throttle:5,1')->name('account.destroy');
 
     Route::controller(BillingController::class)->prefix('billing')->name('billing.')->group(function () {

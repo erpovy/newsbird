@@ -8,6 +8,7 @@ use App\Services\NewsSearch;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Notification;
 
 class RunTracker implements ShouldBeUnique, ShouldQueue
 {
@@ -71,8 +72,8 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
 
         $tracker->update(['last_run_at' => now()]);
 
-        if ($newArticles->isNotEmpty() && $tracker->email_notifications) {
-            $tracker->user->notify(new NewArticlesFound($tracker, $newArticles->values()));
+        if ($newArticles->isNotEmpty()) {
+            Notification::send($tracker->recipients, new NewArticlesFound($tracker, $newArticles->values()));
         }
     }
 }

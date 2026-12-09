@@ -12,7 +12,7 @@ class TrackerPolicy
      */
     public function view(User $user, Tracker $tracker): bool
     {
-        return $user->id === $tracker->user_id;
+        return $user->account()->id === $tracker->user_id;
     }
 
     /**
@@ -28,7 +28,7 @@ class TrackerPolicy
      */
     public function update(User $user, Tracker $tracker): bool
     {
-        return $user->id === $tracker->user_id;
+        return $user->account()->id === $tracker->user_id;
     }
 
     /**
@@ -36,6 +36,6 @@ class TrackerPolicy
      */
     public function delete(User $user, Tracker $tracker): bool
     {
-        return $user->id === $tracker->user_id;
+        return $user->account()->id === $tracker->user_id;
     }
 }

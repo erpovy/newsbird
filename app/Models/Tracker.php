@@ -9,9 +9,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['query', 'interval_hours', 'is_active', 'email_notifications', 'last_run_at', 'next_run_at', 'daily_brief', 'daily_brief_at'])]
+#[Fillable(['query', 'interval_hours', 'is_active', 'last_run_at', 'next_run_at', 'daily_brief', 'daily_brief_at'])]
 class Tracker extends Model
 {
     /** @use HasFactory<TrackerFactory> */
@@ -27,7 +28,6 @@ class Tracker extends Model
         return [
             'interval_hours' => TrackerInterval::class,
             'is_active' => 'boolean',
-            'email_notifications' => 'boolean',
             'last_run_at' => 'datetime',
             'next_run_at' => 'datetime',
             'daily_brief_at' => 'datetime',
@@ -40,6 +40,16 @@ class Tracker extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Team members who chose to get e-mails about this tracker's new articles.
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function recipients(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'tracker_recipients');
     }
 
     /**

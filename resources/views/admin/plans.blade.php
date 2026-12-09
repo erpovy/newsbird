@@ -55,6 +55,11 @@
                         <input id="max-{{ $plan->id }}" name="max_trackers" type="number" min="1" max="1000" value="{{ $old('max_trackers', $plan->max_trackers) }}" required class="input !py-2.5">
                     </div>
                     <div>
+                        <label for="members-{{ $plan->id }}" class="field-label">Takım koltuğu</label>
+                        <input id="members-{{ $plan->id }}" name="max_members" type="number" min="1" max="500" value="{{ $old('max_members', $plan->max_members) }}" required class="input !py-2.5" aria-describedby="members-help-{{ $plan->id }}">
+                        <p id="members-help-{{ $plan->id }}" class="mt-1 text-[11px] text-white/45">Sahip dahil. 1 = takım yok.</p>
+                    </div>
+                    <div>
                         <label for="interval-{{ $plan->id }}" class="field-label">En sık tarama</label>
                         <select id="interval-{{ $plan->id }}" name="min_interval_hours" class="input !py-2.5">
                             @foreach ($intervals as $interval)

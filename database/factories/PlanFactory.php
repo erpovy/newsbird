@@ -22,6 +22,7 @@ class PlanFactory extends Factory
             'slug' => fake()->unique()->slug(2),
             'price_monthly' => 0,
             'max_trackers' => 3,
+            'max_members' => 1,
             'min_interval_hours' => 6,
             'is_default' => false,
         ];

@@ -20,11 +20,15 @@ class TrackerController extends Controller
      */
     public function store(StoreTrackerRequest $request): RedirectResponse
     {
-        $tracker = $request->user()->trackers()->create([
-            ...$request->validated(),
-            'email_notifications' => $request->boolean('email_notifications'),
+        $user = $request->user();
+        $tracker = $user->account()->trackers()->create([
+            ...$request->safe()->except('email_notifications'),
             'next_run_at' => now()->addHours((int) $request->validated('interval_hours')),
         ]);
+
+        if ($request->boolean('email_notifications')) {
+            $tracker->recipients()->attach($user->id);
+        }
 
         RunTracker::dispatchAfterResponse($tracker);
 
@@ -39,6 +43,7 @@ class TrackerController extends Controller
         Gate::authorize('view', $tracker);
 
         $search = trim((string) $request->query('q'));
+        $tracker->loadExists(['recipients as email_notifications' => fn ($query) => $query->whereKey($request->user()->id)]);
 
         return view('trackers.show', [
             'tracker' => $tracker,
@@ -59,7 +64,14 @@ class TrackerController extends Controller
      */
     public function update(UpdateTrackerRequest $request, Tracker $tracker): RedirectResponse
     {
-        $data = $request->validated();
+        $data = $request->safe()->except('email_notifications');
+
+        // E-mails are each member's own choice, not a setting of the shared tracker.
+        if ($request->has('email_notifications')) {
+            $request->boolean('email_notifications')
+                ? $tracker->recipients()->syncWithoutDetaching([$request->user()->id])
+                : $tracker->recipients()->detach($request->user()->id);
+        }
 
         // A new interval starts counting from now.
         if (isset($data['interval_hours']) && (int) $data['interval_hours'] !== $tracker->interval_hours->value) {

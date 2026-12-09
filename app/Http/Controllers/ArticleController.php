@@ -19,8 +19,8 @@ class ArticleController extends Controller
         return view('articles.index', [
             'search' => $search,
             'trackerId' => $trackerId,
-            'trackers' => $user->trackers()->orderBy('query')->get(['id', 'query']),
-            'articles' => $user->articles()
+            'trackers' => $user->account()->trackers()->orderBy('query')->get(['id', 'query']),
+            'articles' => $user->account()->articles()
                 ->with('tracker:id,query')
                 ->when($search !== '', fn ($query) => $query->where('title', 'like', "%{$search}%"))
                 ->when($trackerId, fn ($query) => $query->where('tracker_id', $trackerId))

@@ -44,7 +44,7 @@ class TrackerManagementTest extends TestCase
         $this->assertTrue($tracker->next_run_at->isFuture());
         $this->assertSame('merkez bankası', $tracker->query);
         $this->assertSame(6, $tracker->interval_hours->value);
-        $this->assertTrue($tracker->email_notifications);
+        $this->assertTrue($tracker->recipients()->whereKey($user->id)->exists());
     }
 
     public function test_interval_faster_than_plan_allows_is_rejected(): void

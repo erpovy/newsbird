@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\SubscriptionStatus;
+use App\Enums\TeamRole;
 use App\Enums\TrackerInterval;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -35,7 +37,59 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'suspended_at' => 'datetime',
+            'team_role' => TeamRole::class,
+            'joined_team_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return BelongsTo<Team, $this>
+     */
+    public function team(): BelongsTo
+    {
+        return $this->belongsTo(Team::class);
+    }
+
+    /**
+     * @return HasOne<Team, $this>
+     */
+    public function ownedTeam(): HasOne
+    {
+        return $this->hasOne(Team::class, 'owner_id');
+    }
+
+    /**
+     * The account whose plan, limits and trackers this user works with: the team owner, or the user themself.
+     */
+    public function account(): self
+    {
+        return $this->isTeamGuest() ? $this->team->owner : $this;
+    }
+
+    /**
+     * Whether the user is on someone else's team (admin or member, not owner).
+     */
+    public function isTeamGuest(): bool
+    {
+        return $this->team_id !== null && $this->team_role !== TeamRole::Owner;
+    }
+
+    /**
+     * Whether the user may invite and remove people on their team.
+     */
+    public function managesTeam(): bool
+    {
+        return $this->team_id !== null && $this->team_role->managesMembers();
+    }
+
+    /**
+     * Shared trackers this user gets e-mails for.
+     *
+     * @return BelongsToMany<Tracker, $this>
+     */
+    public function notifyingTrackers(): BelongsToMany
+    {
+        return $this->belongsToMany(Tracker::class, 'tracker_recipients');
     }
 
     /**
@@ -118,7 +172,31 @@ class User extends Authenticatable implements MustVerifyEmail
     public function applyPlan(?Plan $plan): void
     {
         $this->update(['plan_id' => $plan?->id]);
+        $this->enforcePlanLimits();
+    }
+
+    /**
+     * Bring trackers and team seats within the current plan. On a smaller plan, the newest
+     * team members beyond the seat limit leave the team and pending invitations are withdrawn.
+     */
+    public function enforcePlanLimits(): void
+    {
         $plan = $this->currentPlan();
+        $team = $this->ownedTeam;
+
+        if ($team !== null) {
+            $team->members()
+                ->where('id', '!=', $this->id)
+                ->orderBy('joined_team_at')
+                ->orderBy('id')
+                ->get()
+                ->slice(max(0, $plan->max_members - 1))
+                ->each(fn (self $guest) => $guest->leaveTeam());
+
+            if (! $team->hasFreeSeat()) {
+                $team->invitations()->delete();
+            }
+        }
 
         $this->trackers()
             ->where('interval_hours', '<', $plan->min_interval_hours)
@@ -137,20 +215,54 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function currentPlan(): Plan
     {
+        if ($this->isTeamGuest()) {
+            return $this->team->owner->currentPlan();
+        }
+
         return $this->plan ?? Plan::default() ?? new Plan([
             'name' => 'Ücretsiz',
             'slug' => 'free',
             'price_monthly' => 0,
             'max_trackers' => 1,
+            'max_members' => 1,
             'min_interval_hours' => 12,
         ]);
     }
 
     /**
-     * Whether the user may create another tracker under their plan.
+     * Whether another tracker fits the account's plan.
      */
     public function canCreateTracker(): bool
     {
-        return $this->trackers()->count() < $this->currentPlan()->max_trackers;
+        $account = $this->account();
+
+        return $account->trackers()->count() < $account->currentPlan()->max_trackers;
+    }
+
+    /**
+     * Join a team: the user's own trackers become the team's, and the owner's limits apply to them.
+     */
+    public function joinTeam(Team $team, TeamRole $role): void
+    {
+        $this->forceFill(['team_id' => $team->id, 'team_role' => $role, 'joined_team_at' => now()])->save();
+        $this->trackers()->update(['user_id' => $team->owner_id]);
+        $this->setRelation('team', $team);
+
+        $team->owner->enforcePlanLimits();
+    }
+
+    /**
+     * Leave a team. Shared trackers stay with the team and stop e-mailing this user.
+     */
+    public function leaveTeam(): void
+    {
+        $ownerId = $this->team?->owner_id;
+
+        if ($ownerId !== null) {
+            $this->notifyingTrackers()->detach(Tracker::where('user_id', $ownerId)->pluck('id'));
+        }
+
+        $this->forceFill(['team_id' => null, 'team_role' => null, 'joined_team_at' => null])->save();
+        $this->unsetRelation('team');
     }
 }

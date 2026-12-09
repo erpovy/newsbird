@@ -53,7 +53,7 @@ class RunTrackerTest extends TestCase
     public function test_does_not_email_when_notifications_are_off(): void
     {
         Notification::fake();
-        $tracker = Tracker::factory()->create(['email_notifications' => false]);
+        $tracker = Tracker::factory()->withoutEmails()->create();
         $this->fakeSearchResults(['https://a.test/1']);
 
         (new RunTracker($tracker))->handle(app(NewsSearch::class));
