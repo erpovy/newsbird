@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\PaymentMethod;
 use App\Enums\SubscriptionStatus;
 use App\Models\Subscription;
+use App\Services\PaymentMethods;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -29,7 +30,14 @@ class EndCanceledSubscriptions extends Command
 
         $subscriptions->each->end();
 
-        $this->info("{$subscriptions->count()} abonelik sonlandırıldı.");
+        // Unpaid transfer orders never opened a plan, so closing them changes nothing else.
+        $staleOrders = Subscription::query()
+            ->where('payment_method', PaymentMethod::BankTransfer)
+            ->where('status', SubscriptionStatus::Pending)
+            ->where('created_at', '<=', now()->subDays(PaymentMethods::BANK_ORDER_VALID_DAYS))
+            ->update(['status' => SubscriptionStatus::Ended]);
+
+        $this->info("{$subscriptions->count()} abonelik sonlandırıldı, {$staleOrders} ödenmemiş havale siparişi kapatıldı.");
 
         return self::SUCCESS;
     }

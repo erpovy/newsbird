@@ -13,6 +13,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\BankTransferApproved;
 use App\Notifications\BankTransferExpiring;
+use App\Notifications\BankTransferOrdered;
 use App\Services\PaymentMethods;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -87,6 +88,38 @@ class BankTransferTest extends TestCase
             ->assertSee('TR33 0006 1005 1978 6457 8413 26')
             ->assertSee($order->bank_reference)
             ->assertSee('1.788 ₺');
+    }
+
+    public function test_admins_are_emailed_when_a_bank_transfer_order_is_placed(): void
+    {
+        Notification::fake();
+        $this->enableBankTransfer();
+        $admins = User::factory()->admin()->count(2)->create();
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post(route('billing.bank-transfer.store', $this->pro), ['months' => 3]);
+
+        $order = $user->subscriptions()->sole();
+        Notification::assertSentTo($admins, BankTransferOrdered::class, function (BankTransferOrdered $notification, array $channels, User $admin) use ($order) {
+            $mail = $notification->toMail($admin);
+
+            return str_contains($mail->subject, $order->bank_reference) && $mail->actionUrl === route('admin.bank-transfers.index');
+        });
+        Notification::assertNotSentTo($user, BankTransferOrdered::class);
+    }
+
+    public function test_unpaid_orders_are_closed_after_the_payment_window(): void
+    {
+        $stale = $this->bankOrder();
+        $stale->forceFill(['created_at' => now()->subDays(PaymentMethods::BANK_ORDER_VALID_DAYS)->subMinute()])->save();
+        $fresh = $this->bankOrder();
+        $fresh->user->applyPlan($this->pro);
+
+        $this->artisan('billing:end-canceled')->assertSuccessful();
+
+        $this->assertSame(SubscriptionStatus::Ended, $stale->fresh()->status);
+        $this->assertSame(SubscriptionStatus::Pending, $fresh->fresh()->status);
+        $this->assertTrue($fresh->user->fresh()->plan->is($this->pro));
     }
 
     public function test_orders_are_refused_when_bank_transfer_is_off_or_months_are_invalid(): void

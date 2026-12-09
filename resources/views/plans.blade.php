@@ -49,7 +49,7 @@
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h2 id="bank-order-heading" class="font-semibold text-white">Havale bekleniyor · {{ $pendingBankOrder->plan->name }}, {{ $pendingBankOrder->months }} ay</h2>
-                    <p class="mt-1 text-sm text-white/55">Ödemeniz onaylanınca planınız açılır.</p>
+                    <p class="mt-1 text-sm text-white/55">Havaleyi {{ $pendingBankOrder->created_at->addDays(\App\Services\PaymentMethods::BANK_ORDER_VALID_DAYS)->format('d.m.Y') }} tarihine kadar yapın; ödenmeyen sipariş bu tarihte kapanır. Ödemeniz onaylanınca planınız açılır.</p>
                 </div>
                 <form method="POST" action="{{ route('billing.bank-transfer.destroy', $pendingBankOrder) }}" onsubmit="return confirm('Havale siparişi iptal edilsin mi?')">
                     @csrf @method('DELETE')

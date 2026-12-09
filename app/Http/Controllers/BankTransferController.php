@@ -6,9 +6,12 @@ use App\Enums\PaymentMethod;
 use App\Enums\SubscriptionStatus;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\User;
+use App\Notifications\BankTransferOrdered;
 use App\Services\PaymentMethods;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -43,7 +46,7 @@ class BankTransferController extends Controller
             ->where('status', SubscriptionStatus::Pending)
             ->update(['status' => SubscriptionStatus::Ended]);
 
-        $user->subscriptions()->create([
+        $order = $user->subscriptions()->create([
             'plan_id' => $plan->id,
             'status' => SubscriptionStatus::Pending,
             'payment_method' => PaymentMethod::BankTransfer,
@@ -51,6 +54,8 @@ class BankTransferController extends Controller
             'amount' => $plan->price_monthly * $months,
             'bank_reference' => $this->newReference(),
         ]);
+
+        Notification::send(User::where('is_admin', true)->get(), new BankTransferOrdered($order));
 
         return to_route('plans.index')->with('status', 'Siparişiniz alındı. Havaleyi aşağıdaki bilgilerle yapın; ödeme onaylanınca planınız açılır.');
     }

@@ -15,6 +15,11 @@ class PaymentMethods
     public const BANK_TRANSFER_MONTHS = [1, 3, 12];
 
     /**
+     * Days a customer has to send the money before an unpaid order is closed.
+     */
+    public const BANK_ORDER_VALID_DAYS = 7;
+
+    /**
      * Card payments are on unless an admin switched them off.
      */
     public function iyzicoEnabled(): bool
