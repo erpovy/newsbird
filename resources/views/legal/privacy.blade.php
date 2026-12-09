@@ -31,7 +31,7 @@
     <ul>
         <li><strong>iyzico Ödeme Hizmetleri A.Ş.:</strong> abonelik ödemelerinin alınması.</li>
         <li><strong>Barındırma ve e-posta hizmet sağlayıcıları:</strong> verilerin saklanması ve bildirim e-postalarının gönderilmesi.</li>
-        <li><strong>Google (Google News ve Gemini API):</strong> haber aramak için takip sorgunuz, günlük AI özeti için takip sorgunuz ve haber başlıkları gönderilir. Bu aktarımda adınız veya e-posta adresiniz <strong>gönderilmez</strong>. Bu hizmetlerin sunucuları yurt dışında bulunabilir (KVKK md. 9).</li>
+        <li><strong>Google (Gemini API):</strong> günlük AI özeti için takip sorgunuz ve haber başlıkları gönderilir. Bu aktarımda adınız veya e-posta adresiniz <strong>gönderilmez</strong>. Bu hizmetin sunucuları yurt dışında bulunabilir (KVKK md. 9).</li>
         <li>Kanunen yetkili kamu kurum ve kuruluşları.</li>
     </ul>
 

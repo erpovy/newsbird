@@ -6,8 +6,8 @@ use App\Models\ArchiveSearch;
 use App\Models\Plan;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\NewsSearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -34,13 +34,9 @@ class ArchiveSearchTest extends TestCase
 
     public function test_premium_users_get_articles_within_the_date_range(): void
     {
-        Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
-
-        Http::fake([
-            'news.google.com/*' => Http::response($this->rss([
-                ['Ocak faiz kararı - AA', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300'],
-                ['Şubat faiz kararı - AA', 'https://www.aa.com.tr/subat', 'Thu, 15 Feb 2024 10:00:00 +0300'],
-            ])),
+        $this->ingest([
+            ['Ocak faiz kararı', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300'],
+            ['Şubat faiz kararı', 'https://www.aa.com.tr/subat', 'Thu, 15 Feb 2024 10:00:00 +0300'],
         ]);
 
         $this->actingAs($this->userOnPlan(true))
@@ -49,20 +45,13 @@ class ArchiveSearchTest extends TestCase
             ->assertSee('Ocak faiz kararı')
             ->assertDontSee('Şubat faiz kararı');
 
-        // January is queried in weekly windows: Jan 1-7 first, Jan 29-31 last.
-        Http::assertSentCount(5);
-        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'faiz after:2023-12-31 before:2024-01-08'));
-        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'faiz after:2024-01-28 before:2024-02-01'));
+        // Only the feed ingest request: searching reads the local index.
+        Http::assertSentCount(1);
     }
 
     public function test_searches_are_saved_once_and_reopen_without_searching_again(): void
     {
-        Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
-        Http::fake([
-            'news.google.com/*' => Http::response($this->rss([
-                ['Ocak faiz kararı - AA', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300'],
-            ])),
-        ]);
+        $this->ingest([['Ocak faiz kararı', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300']]);
         $user = $this->userOnPlan(true);
         $params = ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31'];
 
@@ -71,26 +60,12 @@ class ArchiveSearchTest extends TestCase
 
         $saved = $user->archiveSearches()->sole();
         $this->assertSame('faiz', $saved->query);
-        Http::assertSentCount(10);
+        $this->assertCount(1, $saved->results);
 
         $this->actingAs($user)->get(route('articles.archive'))->assertSee('Kayıtlı aramalar')->assertSee('1 haber');
         $this->actingAs($user)->get(route('articles.archive', ['saved' => $saved->id]))
             ->assertOk()
             ->assertSee('Ocak faiz kararı');
-        Http::assertSentCount(10);
-    }
-
-    public function test_long_ranges_are_capped_at_26_google_queries(): void
-    {
-        Source::factory()->create(['domain' => 'aa.com.tr', 'feed_url' => null]);
-        Http::fake(['news.google.com/*' => Http::response($this->rss([]))]);
-
-        $this->actingAs($this->userOnPlan(true))
-            ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2020-01-01', 'to' => '2024-12-31']))
-            ->assertOk();
-
-        Http::assertSentCount(26);
-        Http::assertSent(fn (Request $request): bool => str_contains(urldecode($request->url()), 'before:2025-01-01'));
     }
 
     public function test_users_cannot_open_other_users_saved_searches(): void
@@ -189,16 +164,20 @@ class ArchiveSearchTest extends TestCase
     }
 
     /**
+     * Ingest one AA feed holding the given items.
+     *
      * @param  list<array{0: string, 1: string, 2: string}>  $items
      */
-    private function rss(array $items): string
+    private function ingest(array $items): void
     {
+        Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => 'https://www.aa.com.tr/rss']);
         $xml = '<?xml version="1.0"?><rss><channel>';
 
         foreach ($items as [$title, $url, $date]) {
-            $xml .= "<item><title>{$title}</title><link>{$url}</link><pubDate>{$date}</pubDate><source url=\"https://www.aa.com.tr\">AA</source></item>";
+            $xml .= "<item><title>{$title}</title><link>{$url}</link><pubDate>{$date}</pubDate></item>";
         }
 
-        return $xml.'</channel></rss>';
+        Http::fake(['www.aa.com.tr/*' => Http::response($xml.'</channel></rss>')]);
+        app(NewsSearch::class)->ingestFeeds();
     }
 }

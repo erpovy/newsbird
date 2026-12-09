@@ -10,7 +10,6 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -20,33 +19,17 @@ use Throwable;
 /**
  * Searches trusted news sources for articles matching a query.
  *
- * Two channels are used: our own index of the sources' RSS feeds (filled by feeds:ingest),
- * and Google News search (filtered to whitelisted domains) for older articles and sources without a feed.
+ * Results come from our own index of the sources' RSS feeds (filled by feeds:ingest).
  */
 class NewsSearch
 {
-    public const GOOGLE_NEWS_URL = 'https://news.google.com/rss/search';
-
     private const FEED_CONCURRENCY = 8;
-
-    private const GOOGLE_CONCURRENCY = 4;
-
-    /**
-     * Google answers 429/503 when it rate-limits the server; it is left alone this long afterwards.
-     */
-    private const GOOGLE_COOLDOWN_SECONDS = 1800;
-
-    private const GOOGLE_COOLDOWN_KEY = 'google-news:cooldown';
 
     private const MAX_INDEX_RESULTS = 2000;
 
     private const MAX_SEARCH_TEXT_LENGTH = 2000;
 
     private const HTTP_TIMEOUT_SECONDS = 15;
-
-    private const ARCHIVE_WINDOW_DAYS = 7;
-
-    private const MAX_ARCHIVE_WINDOWS = 26;
 
     /**
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
@@ -59,12 +42,7 @@ class NewsSearch
             return collect();
         }
 
-        $fromGoogle = $this->searchGoogleNews($query, $since, $until, $sources);
-        $fromIndex = $this->searchIndex($query, $since, $until, $sources);
-
-        return $fromIndex->concat($fromGoogle)
-            ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since)
-                && ($until === null || $item['published_at']->lessThanOrEqualTo($until)))
+        return $this->searchIndex($query, $since, $until, $sources)
             ->unique('url')
             ->sortByDesc(fn (array $item): int => $item['published_at']->getTimestamp())
             ->values();
@@ -113,137 +91,6 @@ class NewsSearch
         $text = Str::lower(Str::ascii(html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5)));
 
         return trim((string) preg_replace('/[^a-z0-9]+/', ' ', $text));
-    }
-
-    /**
-     * Google News returns at most 100 items per query, so a date range is split into windows queried in parallel.
-     *
-     * @param  Collection<int, Source>  $sources
-     * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
-     */
-    private function searchGoogleNews(string $query, CarbonInterface $since, ?CarbonInterface $until, Collection $sources): Collection
-    {
-        if (Cache::has(self::GOOGLE_COOLDOWN_KEY)) {
-            return collect();
-        }
-
-        $requests = [];
-
-        foreach ($this->googleVariants($query) as [$variant, $titleQuery]) {
-            foreach ($this->googleQueries($variant, $since, $until) as $googleQuery) {
-                $requests[] = ['q' => $googleQuery, 'titleQuery' => $titleQuery];
-            }
-        }
-
-        $responses = Http::pool(fn (Pool $pool): array => array_map(
-            fn (array $request) => $this->withClientDefaults($pool->timeout(self::HTTP_TIMEOUT_SECONDS))
-                ->get(self::GOOGLE_NEWS_URL, ['q' => $request['q'], 'hl' => 'tr', 'gl' => 'TR', 'ceid' => 'TR:tr']),
-            $requests,
-        ), concurrency: self::GOOGLE_CONCURRENCY);
-
-        $items = collect();
-
-        foreach ($responses as $index => $response) {
-            if (! $response instanceof Response || $response->failed()) {
-                if ($response instanceof Response && in_array($response->status(), [429, 503], true)) {
-                    Cache::put(self::GOOGLE_COOLDOWN_KEY, true, self::GOOGLE_COOLDOWN_SECONDS);
-                }
-
-                Log::warning('News feed request failed', [
-                    'url' => self::GOOGLE_NEWS_URL,
-                    'status' => $response instanceof Response ? $response->status() : null,
-                    'error' => $response instanceof Throwable ? $response->getMessage() : null,
-                ]);
-
-                continue;
-            }
-
-            $xml = $this->parseXml($response->body(), self::GOOGLE_NEWS_URL);
-
-            if ($xml !== null) {
-                $items = $items->concat($this->googleItems($xml, $sources, $requests[$index]['titleQuery']));
-            }
-        }
-
-        return $items;
-    }
-
-    /**
-     * Google honours quoted phrases but loosens plain words (any one word, related words), so plain-word
-     * results must show the query in their title. A multi-word query is also sent as a phrase, which finds
-     * articles that name it only in the body ("Recep Tayyip Erdoğan" in a story titled "Erdoğan ...").
-     *
-     * @return list<array{0: string, 1: ?string}> Google query and the query its result titles must match (null: trust Google)
-     */
-    private function googleVariants(string $query): array
-    {
-        if (str_contains($query, '"')) {
-            return [[$query, null]];
-        }
-
-        if (count(self::terms($query)) > 1) {
-            return [['"'.$query.'"', null], [$query, $query]];
-        }
-
-        return [[$query, $query]];
-    }
-
-    /**
-     * @param  Collection<int, Source>  $sources
-     * @return list<array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
-     */
-    private function googleItems(SimpleXMLElement $xml, Collection $sources, ?string $titleQuery): array
-    {
-        $items = [];
-
-        foreach ($xml->channel->item ?? [] as $item) {
-            $sourceUrl = (string) ($item->source['url'] ?? '');
-            $source = $sources->first(fn (Source $s): bool => $sourceUrl !== '' && $s->ownsUrl($sourceUrl));
-
-            if ($source === null) {
-                continue;
-            }
-
-            $sourceName = trim((string) $item->source) ?: $source->name;
-            $parsed = $this->parseItem($item, $sourceName);
-
-            if ($parsed !== null) {
-                $parsed['title'] = Str::of($parsed['title'])->replaceEnd(' - '.$sourceName, '')->toString();
-
-                if ($titleQuery === null || self::matches($titleQuery, $parsed['title'])) {
-                    $items[] = $parsed;
-                }
-            }
-        }
-
-        return $items;
-    }
-
-    /**
-     * Google News queries with a date operator: one relative window, or padded absolute windows
-     * covering the range (results are filtered exactly afterwards).
-     *
-     * @return list<string>
-     */
-    private function googleQueries(string $query, CarbonInterface $since, ?CarbonInterface $until): array
-    {
-        if ($until === null) {
-            return [$query.' when:'.max(1, (int) ceil($since->diffInHours(now()) / 24)).'d'];
-        }
-
-        $from = CarbonImmutable::instance($since)->startOfDay();
-        $to = CarbonImmutable::instance($until)->startOfDay();
-        // shortcut: very long ranges get wider windows to cap requests, so they can still miss items on busy topics.
-        $windowDays = max(self::ARCHIVE_WINDOW_DAYS, (int) ceil(((int) $from->diffInDays($to) + 1) / self::MAX_ARCHIVE_WINDOWS));
-        $queries = [];
-
-        for ($start = $from; $start->lessThanOrEqualTo($to); $start = $start->addDays($windowDays)) {
-            $end = $start->addDays($windowDays - 1);
-            $end = $end->greaterThan($to) ? $to : $end;
-            $queries[] = $query.' after:'.$start->subDay()->format('Y-m-d').' before:'.$end->addDay()->format('Y-m-d');
-        }
-
-        return $queries;
     }
 
     /**
