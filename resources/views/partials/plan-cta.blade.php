@@ -22,15 +22,16 @@
     @endif
 
     @if ($offersBank)
-        <form method="POST" action="{{ route('billing.bank-transfer.store', $plan) }}" class="flex gap-2">
+        {{-- Stacked: the four-column grid leaves too little width for a select and a button side by side. --}}
+        <form method="POST" action="{{ route('billing.bank-transfer.store', $plan) }}" class="grid gap-2">
             @csrf
-            <label for="months-{{ $plan->id }}" class="sr-only">{{ $plan->name }} için süre</label>
-            <select id="months-{{ $plan->id }}" name="months" class="input !w-auto !py-2 text-xs">
+            <label for="months-{{ $plan->id }}" class="sr-only">{{ $plan->name }} için ödeme süresi</label>
+            <select id="months-{{ $plan->id }}" name="months" class="input !py-2.5 text-sm">
                 @foreach ($bankMonths as $months)
                     <option value="{{ $months }}">{{ $months }} ay · {{ number_format($plan->price_monthly * $months / 100, 0, ',', '.') }} ₺</option>
                 @endforeach
             </select>
-            <button type="submit" class="btn-glass flex-1 !px-3 text-xs">{{ $isCurrent ? 'Havale ile uzat' : 'Havale ile öde' }}</button>
+            <button type="submit" class="{{ $offersCard ? 'btn-glass' : 'btn-primary' }} w-full">{{ $isCurrent ? 'Havale ile uzat' : 'Havale ile öde' }}</button>
         </form>
     @endif
 </div>
