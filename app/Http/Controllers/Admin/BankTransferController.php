@@ -7,6 +7,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\SubscriptionStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Subscription;
+use App\Notifications\BankTransferApproved;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -52,6 +53,8 @@ class BankTransferController extends Controller
             $subscription->recordPayment(PaymentStatus::Paid, amount: $subscription->amount);
             $user->applyPlan($subscription->plan);
         });
+
+        $user->notify(new BankTransferApproved($subscription));
 
         return back()->with('status', "{$user->email} için {$subscription->plan->name} planı {$subscription->current_period_end->format('d.m.Y')} tarihine kadar açıldı.");
     }

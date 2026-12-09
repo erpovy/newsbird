@@ -11,9 +11,11 @@ use App\Models\Setting;
 use App\Models\Subscription;
 use App\Models\Team;
 use App\Models\User;
+use App\Notifications\BankTransferApproved;
 use App\Services\PaymentMethods;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class BankTransferTest extends TestCase
@@ -119,10 +121,18 @@ class BankTransferTest extends TestCase
     public function test_admin_approval_activates_the_plan_for_the_paid_months_and_records_the_payment(): void
     {
         $this->freezeSecond();
+        Notification::fake();
         $admin = User::factory()->admin()->create();
         $order = $this->bankOrder(months: 3);
 
         $this->actingAs($admin)->post(route('admin.bank-transfers.approve', $order))->assertRedirect();
+
+        Notification::assertSentTo($order->user, BankTransferApproved::class, function (BankTransferApproved $notification) use ($order) {
+            $mail = $notification->toMail($order->user);
+
+            return $mail->subject === 'Havaleniz onaylandı'
+                && str_contains(implode(' ', $mail->introLines), now()->addMonths(3)->format('d.m.Y'));
+        });
 
         $order->refresh();
         $this->assertSame(SubscriptionStatus::Active, $order->status);
@@ -156,7 +166,9 @@ class BankTransferTest extends TestCase
 
         $this->actingAs($order->user)->post(route('admin.bank-transfers.approve', $order))->assertForbidden();
         $this->actingAs($admin)->get(route('admin.bank-transfers.index'))->assertOk()->assertSee($order->bank_reference);
+        Notification::fake();
         $this->actingAs($admin)->post(route('admin.bank-transfers.reject', $order))->assertRedirect();
+        Notification::assertNothingSent();
 
         $this->assertSame(SubscriptionStatus::Ended, $order->fresh()->status);
         $this->assertTrue($order->user->fresh()->currentPlan()->is($this->free));
