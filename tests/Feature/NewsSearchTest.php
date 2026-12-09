@@ -57,7 +57,7 @@ class NewsSearchTest extends TestCase
 
         $this->assertSame(['https://www.dw.com/faiz-2'], $results->pluck('url')->all());
         $this->assertSame('DW', $results->first()['source_name']);
-        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'news.google.com'));
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'bing.com'));
     }
 
     public function test_ingest_stores_each_feed_article_once_and_indexes_its_summary(): void

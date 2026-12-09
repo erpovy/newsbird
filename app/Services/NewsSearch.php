@@ -10,6 +10,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -19,10 +20,15 @@ use Throwable;
 /**
  * Searches trusted news sources for articles matching a query.
  *
- * Results come from our own index of the sources' RSS feeds (filled by feeds:ingest).
+ * Results come from our own index of the sources' RSS feeds (feeds:ingest) and sitemaps (archive:crawl). Date-range (archive)
+ * searches also ask Bing News, filtered to whitelisted domains, for articles our index never saw.
  */
 class NewsSearch
 {
+    public function __construct(private SitemapArchive $archive) {}
+
+    public const USER_AGENT = 'Mozilla/5.0 (compatible; NewsBird/1.0)';
+
     private const FEED_CONCURRENCY = 8;
 
     private const MAX_INDEX_RESULTS = 2000;
@@ -32,6 +38,25 @@ class NewsSearch
     private const HTTP_TIMEOUT_SECONDS = 15;
 
     private const FUTURE_DATE_TOLERANCE_MINUTES = 10;
+
+    /**
+     * Sitemap results whose article page is read per search, newest first; the rest keep their URL-based title.
+     */
+    private const DETAILS_PER_SEARCH = 20;
+
+    /**
+     * InnoDB's default FULLTEXT stopword list.
+     */
+    private const FULLTEXT_STOPWORDS = ['about', 'are', 'com', 'for', 'from', 'how', 'that', 'the', 'this', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'und', 'www'];
+
+    public const BING_NEWS_URL = 'https://www.bing.com/news/search';
+
+    /**
+     * Bing answers 429/503 when it rate-limits the server; it is left alone this long afterwards.
+     */
+    private const BING_COOLDOWN_SECONDS = 1800;
+
+    private const BING_COOLDOWN_KEY = 'bing-news:cooldown';
 
     /**
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
@@ -44,7 +69,13 @@ class NewsSearch
             return collect();
         }
 
+        // Trackers (no end date) run hourly, so only archive searches go to Bing to stay under its rate limit.
+        $fromBing = $until === null ? collect() : $this->searchBingNews($query, $sources);
+
         return $this->searchIndex($query, $since, $until, $sources)
+            ->concat($fromBing)
+            ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since)
+                && ($until === null || $item['published_at']->lessThanOrEqualTo($until)))
             ->unique('url')
             ->sortByDesc(fn (array $item): int => $item['published_at']->getTimestamp())
             ->values();
@@ -88,11 +119,83 @@ class NewsSearch
         return array_values(array_filter($terms, fn (string $term): bool => $term !== ''));
     }
 
+    /**
+     * Text stored in feed_items.search_text: normalised words padded with spaces so LIKE '% term%' finds word starts.
+     */
+    public static function indexText(string $text): string
+    {
+        return ' '.Str::limit(self::normalize($text), self::MAX_SEARCH_TEXT_LENGTH, '').' ';
+    }
+
     private static function normalize(string $text): string
     {
         $text = Str::lower(Str::ascii(html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5)));
 
         return trim((string) preg_replace('/[^a-z0-9]+/', ' ', $text));
+    }
+
+    /**
+     * Ask Bing News for the query and keep items from whitelisted sources.
+     * Bing loosens plain words, so unquoted queries must appear in the item's title or snippet.
+     *
+     * @param  Collection<int, Source>  $sources
+     * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
+     */
+    private function searchBingNews(string $query, Collection $sources): Collection
+    {
+        if (Cache::has(self::BING_COOLDOWN_KEY)) {
+            return collect();
+        }
+
+        try {
+            $response = $this->withClientDefaults(Http::timeout(self::HTTP_TIMEOUT_SECONDS))
+                ->get(self::BING_NEWS_URL, ['q' => $query, 'format' => 'rss', 'setlang' => 'tr', 'cc' => 'TR', 'count' => 100]);
+        } catch (Throwable $e) {
+            Log::warning('News feed request errored', ['url' => self::BING_NEWS_URL, 'error' => $e->getMessage()]);
+
+            return collect();
+        }
+
+        if ($response->failed()) {
+            if (in_array($response->status(), [429, 503], true)) {
+                Cache::put(self::BING_COOLDOWN_KEY, true, self::BING_COOLDOWN_SECONDS);
+            }
+
+            Log::warning('News feed request failed', ['url' => self::BING_NEWS_URL, 'status' => $response->status()]);
+
+            return collect();
+        }
+
+        $xml = $this->parseXml($response->body(), self::BING_NEWS_URL);
+        $mustMatch = ! str_contains($query, '"');
+        $items = collect();
+
+        foreach ($xml?->channel->item ?? [] as $item) {
+            $url = self::unwrapBingLink(trim((string) $item->link));
+            $source = $sources->first(fn (Source $s): bool => $s->ownsUrl($url));
+
+            if ($source === null || ($mustMatch && ! self::matches($query, $item->title.' '.$item->description))) {
+                continue;
+            }
+
+            $parsed = $this->parseItem($item, $source->name);
+
+            if ($parsed !== null) {
+                $items->push([...$parsed, 'url' => $url]);
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * Bing RSS links go through its click tracker; the article URL is in the "url" parameter.
+     */
+    private static function unwrapBingLink(string $link): string
+    {
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $params);
+
+        return is_string($params['url'] ?? null) ? $params['url'] : $link;
     }
 
     /**
@@ -171,7 +274,7 @@ class NewsSearch
                 'title' => $parsed['title'],
                 'url' => $parsed['url'],
                 'url_hash' => sha1($parsed['url']),
-                'search_text' => ' '.Str::limit(self::normalize($parsed['title'].' '.$summary), self::MAX_SEARCH_TEXT_LENGTH, '').' ',
+                'search_text' => self::indexText($parsed['title'].' '.$summary),
                 'published_at' => $parsed['published_at'],
                 'created_at' => now(),
             ];
@@ -181,8 +284,9 @@ class NewsSearch
     }
 
     /**
-     * Search our feed index: every term and phrase must start a word in the title or summary, diacritic-insensitive.
-     * shortcut: LIKE scans every row in the date range; move to a FULLTEXT index once the table holds millions of rows.
+     * Search our index: every term and phrase must start a word in the title or summary, diacritic-insensitive.
+     * On MySQL a FULLTEXT match narrows the millions of sitemap rows first; LIKE then checks words and phrases exactly.
+     * Sitemap entries among the newest results get their real title and date from the article page.
      *
      * @param  Collection<int, Source>  $sources
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
@@ -196,11 +300,14 @@ class NewsSearch
         }
 
         $names = $sources->pluck('name', 'id');
+        $fullText = self::fullTextQuery($terms);
 
-        return FeedItem::query()
+        $items = FeedItem::query()
             ->whereIn('source_id', $names->keys())
             ->where('published_at', '>=', $since)
             ->when($until !== null, fn ($q) => $q->where('published_at', '<=', $until))
+            ->when($fullText !== '' && FeedItem::query()->getConnection()->getDriverName() === 'mysql',
+                fn ($q) => $q->whereFullText('search_text', $fullText, ['mode' => 'boolean']))
             ->where(function ($q) use ($terms): void {
                 foreach ($terms as $term) {
                     $q->where('search_text', 'like', '% '.$term.'%');
@@ -208,13 +315,32 @@ class NewsSearch
             })
             ->latest('published_at')
             ->limit(self::MAX_INDEX_RESULTS)
-            ->get()
-            ->map(fn (FeedItem $item): array => [
-                'title' => $item->title,
-                'url' => $item->url,
-                'source_name' => $names[$item->source_id],
-                'published_at' => $item->published_at,
-            ]);
+            ->get();
+
+        $this->archive->fillDetails($items->take(self::DETAILS_PER_SEARCH));
+
+        return $items->map(fn (FeedItem $item): array => [
+            'title' => $item->title,
+            'url' => $item->url,
+            'source_name' => $names[$item->source_id],
+            'published_at' => $item->published_at,
+        ]);
+    }
+
+    /**
+     * Boolean-mode query requiring every indexable word as a prefix: "+halil* +ibrahim* +asgin*".
+     * InnoDB skips words under 3 letters and its stopwords, so those are left to the LIKE check.
+     *
+     * @param  list<string>  $terms
+     */
+    private static function fullTextQuery(array $terms): string
+    {
+        $words = collect($terms)
+            ->flatMap(fn (string $term): array => explode(' ', $term))
+            ->filter(fn (string $word): bool => strlen($word) >= 3 && ! in_array($word, self::FULLTEXT_STOPWORDS, true))
+            ->unique();
+
+        return $words->map(fn (string $word): string => '+'.$word.'*')->implode(' ');
     }
 
     /**
@@ -277,7 +403,7 @@ class NewsSearch
     private function withClientDefaults(PendingRequest $request): PendingRequest
     {
         return $request
-            ->withUserAgent('Mozilla/5.0 (compatible; NewsBird/1.0)')
+            ->withUserAgent(self::USER_AGENT)
             ->accept('application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.8');
     }
 

@@ -7,9 +7,10 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
-#[Fillable(['name', 'domain', 'feed_url', 'is_active'])]
+#[Fillable(['name', 'domain', 'feed_url', 'sitemap_url', 'crawl_sitemaps', 'is_active'])]
 class Source extends Model
 {
     /** @use HasFactory<SourceFactory> */
@@ -24,6 +25,7 @@ class Source extends Model
     {
         return [
             'is_active' => 'boolean',
+            'crawl_sitemaps' => 'boolean',
             'feed_ok_at' => 'datetime',
             'feed_failures' => 'integer',
         ];
@@ -51,6 +53,14 @@ class Source extends Model
     public function markFeedFailed(string $error): void
     {
         $this->forceFill(['feed_failures' => $this->feed_failures + 1, 'feed_error' => Str::limit($error, 250)])->save();
+    }
+
+    /**
+     * @return HasMany<SitemapFile, $this>
+     */
+    public function sitemapFiles(): HasMany
+    {
+        return $this->hasMany(SitemapFile::class);
     }
 
     /**

@@ -1,0 +1,271 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\FeedItem;
+use App\Models\Plan;
+use App\Models\SitemapFile;
+use App\Models\Source;
+use App\Models\User;
+use App\Services\SitemapArchive;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class SitemapArchiveTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo('2026-12-09 12:00:00');
+    }
+
+    public function test_crawl_follows_robots_sitemaps_and_stores_articles_back_to_2015(): void
+    {
+        $source = Source::factory()->create(['name' => 'A Haber', 'domain' => 'ahaber.com.tr']);
+        $this->fakeAhaber();
+
+        $result = app(SitemapArchive::class)->crawl(10);
+
+        $this->assertSame(['files' => 4, 'items' => 2], $result);
+        $this->assertSame(
+            [
+                'https://www.ahaber.com.tr/sitemap/index.xml',
+                'https://www.ahaber.com.tr/sitemap/post.xml',
+                'https://www.ahaber.com.tr/sitemaparchives/post/2025-10.xml',
+                'https://www.ahaber.com.tr/sitemaparchives/post/2026-12.xml',
+            ],
+            SitemapFile::orderBy('url')->pluck('url')->all(),
+        );
+
+        $item = FeedItem::where('url', 'https://www.ahaber.com.tr/gundem/corum-belediye-baskani-halil-ibrahim-asgin-konustu-123456')->sole();
+        $this->assertSame($source->id, $item->source_id);
+        $this->assertSame('Corum belediye baskani halil ibrahim asgin konustu', $item->title);
+        $this->assertTrue($item->needs_details);
+        $this->assertSame('2025-10-14', $item->published_at->toDateString());
+    }
+
+    public function test_past_months_are_read_once_while_indexes_and_the_current_month_refresh_daily(): void
+    {
+        Source::factory()->create(['domain' => 'ahaber.com.tr']);
+        $this->fakeAhaber();
+        app(SitemapArchive::class)->crawl(10);
+
+        $this->travel(25)->hours();
+        $this->fakeAhaber();
+        app(SitemapArchive::class)->crawl(10);
+
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '2025-10.xml'));
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '2026-12.xml'));
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'sitemap/post.xml'));
+    }
+
+    public function test_each_source_gets_its_turn_so_big_sites_do_not_starve_the_rest(): void
+    {
+        $big = Source::factory()->create(['domain' => 'ntv.com.tr', 'sitemap_url' => 'https://www.ntv.com.tr/sitemaps']);
+        $small = Source::factory()->create(['domain' => 'diken.com.tr', 'sitemap_url' => 'https://www.diken.com.tr/news-sitemap.xml']);
+        Http::fake([
+            'www.ntv.com.tr/sitemaps' => Http::response($this->index(array_map(fn (int $page): string => "https://www.ntv.com.tr/story-sitemap/{$page}", range(1, 20)))),
+            'www.ntv.com.tr/story-sitemap/*' => Http::response($this->urlset([])),
+            'www.diken.com.tr/*' => Http::response($this->urlset([])),
+        ]);
+
+        app(SitemapArchive::class)->crawl(4);
+
+        $this->assertSame(1, $small->sitemapFiles()->whereNotNull('crawled_at')->count());
+        $this->assertSame(3, $big->sitemapFiles()->whereNotNull('crawled_at')->count());
+    }
+
+    public function test_paged_undated_files_are_reread_monthly_not_daily(): void
+    {
+        $source = Source::factory()->create(['domain' => 'ntv.com.tr', 'sitemap_url' => 'https://www.ntv.com.tr/sitemaps']);
+        Http::fake([
+            'www.ntv.com.tr/sitemaps' => Http::response($this->index(['https://www.ntv.com.tr/story-sitemap/955', 'https://www.ntv.com.tr/weather-sitemap'])),
+            'www.ntv.com.tr/story-sitemap/955' => Http::response($this->urlset([['https://www.ntv.com.tr/gundem/meclis-yeni-yasayi-kabul-etti-1754728', '2026-12-08T10:00:00+03:00']])),
+        ]);
+        app(SitemapArchive::class)->crawl(10);
+        $this->assertSame(2, $source->sitemapFiles()->count());
+
+        $this->travel(2)->days();
+        Http::fake();
+        app(SitemapArchive::class)->crawl(10);
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://www.ntv.com.tr/sitemaps');
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'story-sitemap'));
+
+        $this->travel(31)->days();
+        app(SitemapArchive::class)->crawl(10);
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'story-sitemap/955'));
+    }
+
+    public function test_failed_files_are_retried_then_rest_for_a_day(): void
+    {
+        Source::factory()->create(['domain' => 'euronews.com', 'sitemap_url' => 'https://tr.euronews.com/sitemap/articles-2024-05.xml']);
+        $isDown = true;
+        Http::fake(function () use (&$isDown) {
+            return $isDown
+                ? Http::response('', 406)
+                : Http::response($this->urlset([['https://tr.euronews.com/2024/05/02/secim-sonuclari', '2024-05-02T10:00:00+02:00']]));
+        });
+        $archive = app(SitemapArchive::class);
+
+        foreach (range(1, 4) as $run) {
+            $archive->crawl(10);
+        }
+
+        Http::assertSentCount(3);
+        $this->assertSame(3, SitemapFile::sole()->failures);
+
+        $this->travel(25)->hours();
+        $isDown = false;
+        $archive->crawl(10);
+
+        $this->assertSame(0, SitemapFile::sole()->failures);
+        $this->assertSame(1, FeedItem::count());
+    }
+
+    public function test_google_news_sitemap_titles_are_used_as_they_are(): void
+    {
+        Source::factory()->create(['domain' => 'aa.com.tr', 'sitemap_url' => 'https://www.aa.com.tr/tr/SiteMap/News']);
+        Http::fake(['www.aa.com.tr/tr/SiteMap/News' => Http::response(
+            '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">'
+            .'<url><loc>https://www.aa.com.tr/tr/gundem/borsa-gunu-yukselisle-tamamladi/4153370</loc>'
+            .'<news:news><news:publication_date>2026-12-09T06:25:21+03:00</news:publication_date><news:title>Borsa günü yükselişle tamamladı</news:title></news:news></url>'
+            .'</urlset>',
+        )]);
+
+        app(SitemapArchive::class)->crawl(10);
+
+        $item = FeedItem::sole();
+        $this->assertSame('Borsa günü yükselişle tamamladı', $item->title);
+        $this->assertFalse($item->needs_details);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'robots.txt'));
+    }
+
+    public function test_sources_set_not_to_crawl_are_skipped(): void
+    {
+        Source::factory()->create(['domain' => 'reuters.com', 'crawl_sitemaps' => false]);
+        Http::fake();
+
+        $this->assertSame(['files' => 0, 'items' => 0], app(SitemapArchive::class)->crawl(10));
+        Http::assertNothingSent();
+    }
+
+    public function test_archive_search_finds_sitemap_articles_and_reads_their_real_title_and_date(): void
+    {
+        Source::factory()->create(['name' => 'A Haber', 'domain' => 'ahaber.com.tr']);
+        $this->fakeAhaber();
+        app(SitemapArchive::class)->crawl(10);
+
+        Http::fake([
+            'www.bing.com/*' => Http::response('', 500),
+            'www.ahaber.com.tr/gundem/*' => Http::response(
+                '<html><head><meta content="Çorum Belediye Başkanı Halil İbrahim Aşgın\'dan açıklama" property="og:title">'
+                .'<meta property="article:published_time" content="2025-10-13T09:30:00+03:00"></head></html>',
+            ),
+        ]);
+        $user = User::factory()->create(['plan_id' => Plan::factory()->create(['price_monthly' => 14900, 'has_archive_search' => true])->id]);
+
+        $this->actingAs($user)
+            ->get(route('articles.archive', ['q' => '"halil ibrahim aşgın"', 'from' => '2015-01-01', 'to' => '2026-12-08']))
+            ->assertOk()
+            ->assertSee('Çorum Belediye Başkanı Halil İbrahim Aşgın&#039;dan açıklama', false)
+            ->assertDontSee('Futbol');
+
+        $item = FeedItem::where('url', 'like', '%asgin%')->sole();
+        $this->assertFalse($item->needs_details);
+        $this->assertSame('2025-10-13 06:30', $item->published_at->utc()->format('Y-m-d H:i'));
+    }
+
+    /**
+     * @return array<string, array{string, ?string}>
+     */
+    public static function periodCases(): array
+    {
+        return [
+            'dash month' => ['https://www.ahaber.com.tr/sitemaparchives/post/2011-3.xml', '2011-03-01'],
+            'split month file' => ['https://www.sabah.com.tr/sitemaparchives/post/2026-11-1.xml', '2026-11-01'],
+            'query string' => ['https://www.sozcu.com.tr/feeds/sitemapposts?year=2026&month=12', '2026-12-01'],
+            'compact month' => ['https://www.haberturk.com/sitemap_post_200609.xml', '2006-09-01'],
+            'long id is not a month' => ['https://www.ntv.com.tr/story-sitemap/201612345', null],
+            'undated' => ['https://www.bloomberght.com/sitemap_news_0.xml', null],
+        ];
+    }
+
+    #[DataProvider('periodCases')]
+    public function test_reads_the_month_a_sitemap_covers_from_its_url(string $url, ?string $expected): void
+    {
+        $this->assertSame($expected, SitemapArchive::period($url)?->toDateString());
+    }
+
+    public function test_titles_are_guessed_from_the_slug_without_ids(): void
+    {
+        $this->assertSame('Irakta gta 6 oyunu yasaklandi', SitemapArchive::slugTitle('https://www.trthaber.com/haber/dunya/irakta-gta-6-oyunu-yasaklandi-965999.html'));
+        $this->assertSame('Özgür özel ile görüşen dem parti', SitemapArchive::slugTitle('https://www.dw.com/tr/%C3%B6zg%C3%BCr-%C3%B6zel-ile-g%C3%B6r%C3%BC%C5%9Fen-dem-parti/a-80181626'));
+    }
+
+    public function test_admin_sets_a_sitemap_address_when_adding_a_source(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $this->actingAs($admin)->post(route('admin.sources.store'), [
+            'name' => 'Örnek', 'domain' => 'ornek.com', 'sitemap_url' => 'https://ornek.com/tr/sitemap.xml',
+        ])->assertRedirect();
+
+        $this->assertSame('https://ornek.com/tr/sitemap.xml', Source::sole()->sitemap_url);
+        $this->actingAs($admin)->get(route('admin.sources.index'))->assertOk()->assertSee('Henüz taranmadı');
+    }
+
+    private function fakeAhaber(): void
+    {
+        Http::fake([
+            'www.ahaber.com.tr/robots.txt' => Http::response("User-agent: *\nSitemap: https://www.ahaber.com.tr/sitemap/index.xml\n"),
+            'www.ahaber.com.tr/sitemap/index.xml' => Http::response($this->index([
+                'https://www.ahaber.com.tr/sitemap/post.xml',
+                'https://www.ahaber.com.tr/sitemap/tags.xml',
+            ])),
+            'www.ahaber.com.tr/sitemap/post.xml' => Http::response($this->index([
+                'https://www.ahaber.com.tr/sitemaparchives/post/2026-12.xml',
+                'https://www.ahaber.com.tr/sitemaparchives/post/2025-10.xml',
+                'https://www.ahaber.com.tr/sitemaparchives/post/2011-3.xml',
+            ])),
+            'www.ahaber.com.tr/sitemaparchives/post/2025-10.xml' => Http::response($this->urlset([
+                ['https://www.ahaber.com.tr/gundem/corum-belediye-baskani-halil-ibrahim-asgin-konustu-123456', '2025-10-14T10:00:00+03:00'],
+                ['https://www.ahaber.com.tr/spor/futbol-sonuclari', '2025-10-15T10:00:00+03:00'],
+            ])),
+            'www.ahaber.com.tr/sitemaparchives/post/2026-12.xml' => Http::response($this->urlset([])),
+        ]);
+    }
+
+    /**
+     * @param  list<string>  $urls
+     */
+    private function index(array $urls): string
+    {
+        $xml = '<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
+
+        foreach ($urls as $url) {
+            $xml .= "<sitemap><loc>{$url}</loc></sitemap>";
+        }
+
+        return $xml.'</sitemapindex>';
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string}>  $entries
+     */
+    private function urlset(array $entries): string
+    {
+        $xml = '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
+
+        foreach ($entries as [$url, $lastmod]) {
+            $xml .= "<url><loc>{$url}</loc><lastmod>{$lastmod}</lastmod></url>";
+        }
+
+        return $xml.'</urlset>';
+    }
+}

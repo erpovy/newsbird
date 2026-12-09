@@ -16,7 +16,9 @@ class SourceController extends Controller
      */
     public function index(): View
     {
-        return view('admin.sources', ['sources' => Source::orderBy('name')->get()]);
+        return view('admin.sources', ['sources' => Source::orderBy('name')
+            ->withCount(['sitemapFiles', 'sitemapFiles as crawled_sitemap_files_count' => fn ($q) => $q->whereNotNull('crawled_at')])
+            ->get()]);
     }
 
     /**
@@ -28,6 +30,7 @@ class SourceController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'domain' => ['required', 'string', 'max:150', 'regex:/^[a-z0-9.-]+\.[a-z]{2,}$/i', Rule::unique(Source::class)],
             'feed_url' => ['nullable', 'url:http,https', 'max:500'],
+            'sitemap_url' => ['nullable', 'url:http,https', 'max:500'],
         ]);
 
         Source::create([...$data, 'domain' => strtolower($data['domain'])]);

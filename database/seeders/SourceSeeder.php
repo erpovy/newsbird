@@ -48,8 +48,14 @@ class SourceSeeder extends Seeder
             ['name' => 'Diken', 'domain' => 'diken.com.tr', 'feed_url' => 'https://www.diken.com.tr/feed/'],
         ];
 
+        $migration = require database_path('migrations/2026_12_09_184444_add_sitemap_archive_to_sources_and_feed_items.php');
+
         foreach ($sources as $source) {
-            Source::updateOrCreate(['domain' => $source['domain']], $source);
+            Source::updateOrCreate(['domain' => $source['domain']], [
+                ...$source,
+                'sitemap_url' => $migration::SITEMAPS[$source['domain']] ?? null,
+                'crawl_sitemaps' => ! in_array($source['domain'], $migration::NOT_CRAWLED, true),
+            ]);
         }
     }
 }

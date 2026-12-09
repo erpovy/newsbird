@@ -1,6 +1,6 @@
 <x-layouts.admin title="Kaynaklar">
     <h1 class="text-3xl font-semibold tracking-tight text-white">Güvenilir kaynaklar</h1>
-    <p class="mt-2 max-w-2xl text-sm text-white/55">Yalnızca bu listedeki alan adlarından gelen haberler kullanıcılara gösterilir. RSS adresi olan kaynaklar ayrıca doğrudan taranır.</p>
+    <p class="mt-2 max-w-2xl text-sm text-white/55">Yalnızca bu listedeki alan adlarından gelen haberler kullanıcılara gösterilir. RSS adresi olan kaynaklar ayrıca doğrudan taranır. Geçmiş haber arşivi, kaynağın sitemap'lerinden doldurulur; sitemap adresi boş bırakılırsa robots.txt'den bulunur.</p>
 
     @php($failingCount = $sources->filter(fn ($source) => $source->feed_url && ! $source->isFeedHealthy())->count())
     @if ($failingCount > 0)
@@ -10,7 +10,7 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('admin.sources.store') }}" class="glass-strong mt-6 grid gap-3 !rounded-3xl p-4 sm:grid-cols-[1fr_1fr_1.5fr_auto]">
+    <form method="POST" action="{{ route('admin.sources.store') }}" class="glass-strong mt-6 grid gap-3 !rounded-3xl p-4 sm:grid-cols-[1fr_1fr_1.5fr_1.5fr_auto]">
         @csrf
         <div>
             <label for="name" class="sr-only">Ad</label>
@@ -27,13 +27,18 @@
             <input id="feed_url" name="feed_url" type="url" value="{{ old('feed_url') }}" placeholder="RSS adresi (isteğe bağlı)" class="input !py-2.5">
             @error('feed_url')<p class="field-error">{{ $message }}</p>@enderror
         </div>
+        <div>
+            <label for="sitemap_url" class="sr-only">Sitemap adresi</label>
+            <input id="sitemap_url" name="sitemap_url" type="url" value="{{ old('sitemap_url') }}" placeholder="Sitemap adresi (isteğe bağlı)" class="input !py-2.5">
+            @error('sitemap_url')<p class="field-error">{{ $message }}</p>@enderror
+        </div>
         <button type="submit" class="btn-primary">Ekle</button>
     </form>
 
     <div class="glass mt-6 overflow-x-auto p-2">
         <table class="w-full text-left text-sm">
             <thead class="text-[11px] tracking-wide text-white/50 uppercase">
-                <tr><th class="px-4 py-3">Kaynak</th><th class="px-4 py-3">Alan adı</th><th class="px-4 py-3">RSS</th><th class="px-4 py-3">Feed sağlığı</th><th class="px-4 py-3">Durum</th><th class="px-4 py-3"><span class="sr-only">İşlemler</span></th></tr>
+                <tr><th class="px-4 py-3">Kaynak</th><th class="px-4 py-3">Alan adı</th><th class="px-4 py-3">RSS</th><th class="px-4 py-3">Feed sağlığı</th><th class="px-4 py-3">Arşiv</th><th class="px-4 py-3">Durum</th><th class="px-4 py-3"><span class="sr-only">İşlemler</span></th></tr>
             </thead>
             <tbody class="divide-y divide-white/[0.06]">
                 @foreach ($sources as $source)
@@ -53,6 +58,15 @@
                                 <span class="block text-white/40">{{ $source->feed_ok_at->diffForHumans() }}</span>
                             @else
                                 <span class="text-white/40">Henüz taranmadı</span>
+                            @endif
+                        </td>
+                        <td class="px-4 py-3 text-xs">
+                            @if (! $source->crawl_sitemaps)
+                                <span class="text-white/40">Taranmıyor</span>
+                            @elseif ($source->sitemap_files_count === 0)
+                                <span class="text-white/40">Henüz taranmadı</span>
+                            @else
+                                <span class="text-white/70">{{ $source->crawled_sitemap_files_count }} / {{ $source->sitemap_files_count }} sitemap</span>
                             @endif
                         </td>
                         <td class="px-4 py-3">

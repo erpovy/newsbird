@@ -8,6 +8,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\NewsSearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -38,6 +39,7 @@ class ArchiveSearchTest extends TestCase
             ['Ocak faiz kararı', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300'],
             ['Şubat faiz kararı', 'https://www.aa.com.tr/subat', 'Thu, 15 Feb 2024 10:00:00 +0300'],
         ]);
+        Http::fake(['www.bing.com/*' => Http::response('', 500)]);
 
         $this->actingAs($this->userOnPlan(true))
             ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31']))
@@ -45,7 +47,43 @@ class ArchiveSearchTest extends TestCase
             ->assertSee('Ocak faiz kararı')
             ->assertDontSee('Şubat faiz kararı');
 
-        // Only the feed ingest request: searching reads the local index.
+        // Faking Bing resets the recorder: the search itself makes only the Bing request.
+        Http::assertSentCount(1);
+    }
+
+    public function test_archive_search_adds_bing_news_results_from_trusted_sources(): void
+    {
+        $this->ingest([]);
+        Http::fake(['www.bing.com/*' => Http::response($this->bingRss([
+            ['Başkan Aşgın konuştu', 'https://www.aa.com.tr/asgin', 'Mon, 15 Jan 2024 10:00:00 GMT', 'Halil İbrahim Aşgın açıklama yaptı'],
+            ['Yerel sitede Aşgın', 'https://www.yaylahaber.com.tr/asgin', 'Mon, 15 Jan 2024 10:00:00 GMT', 'Halil İbrahim Aşgın'],
+            ['Eski Aşgın haberi', 'https://www.aa.com.tr/eski', 'Mon, 15 Jan 2018 10:00:00 GMT', 'Halil İbrahim Aşgın'],
+            ['Halil başka biri', 'https://www.aa.com.tr/halil', 'Mon, 15 Jan 2024 10:00:00 GMT', 'Halil Ergün dizide'],
+        ]))]);
+
+        $this->actingAs($this->userOnPlan(true))
+            ->get(route('articles.archive', ['q' => 'halil ibrahim aşgın', 'from' => '2024-01-01', 'to' => '2024-01-31']))
+            ->assertOk()
+            ->assertSee('Başkan Aşgın konuştu')
+            ->assertSee('https://www.aa.com.tr/asgin')
+            ->assertDontSee('Yerel sitede Aşgın')
+            ->assertDontSee('Eski Aşgın haberi')
+            ->assertDontSee('Halil başka biri');
+
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'www.bing.com/news/search')
+            && $request['q'] === 'halil ibrahim aşgın' && $request['format'] === 'rss');
+    }
+
+    public function test_bing_is_left_alone_for_a_while_after_rate_limiting(): void
+    {
+        $this->ingest([]);
+        Http::fake(['www.bing.com/*' => Http::response('', 429)]);
+        $user = $this->userOnPlan(true);
+
+        $this->actingAs($user)->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31']))->assertOk();
+        $this->actingAs($user)->get(route('articles.archive', ['q' => 'enflasyon', 'from' => '2024-01-01', 'to' => '2024-01-31']))->assertOk();
+
+        // Faking Bing resets the recorder, so this counts Bing requests only: the second search skips it.
         Http::assertSentCount(1);
     }
 
@@ -179,5 +217,22 @@ class ArchiveSearchTest extends TestCase
 
         Http::fake(['www.aa.com.tr/*' => Http::response($xml.'</channel></rss>')]);
         app(NewsSearch::class)->ingestFeeds();
+    }
+
+    /**
+     * A Bing News RSS answer; links go through Bing's click tracker like the real feed.
+     *
+     * @param  list<array{0: string, 1: string, 2: string, 3: string}>  $items
+     */
+    private function bingRss(array $items): string
+    {
+        $xml = '<?xml version="1.0" encoding="utf-8" ?><rss version="2.0" xmlns:News="https://www.bing.com/news"><channel><title>t</title>';
+
+        foreach ($items as [$title, $url, $date, $description]) {
+            $link = 'http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;url='.rawurlencode($url).'&amp;mkt=tr-tr';
+            $xml .= "<item><title>{$title}</title><link>{$link}</link><description>{$description}</description><pubDate>{$date}</pubDate><News:Source>Kaynak</News:Source></item>";
+        }
+
+        return $xml.'</channel></rss>';
     }
 }
