@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Enums\PaymentStatus;
 use App\Enums\SubscriptionStatus;
 use Database\Factories\SubscriptionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['plan_id', 'status', 'checkout_token', 'iyzico_subscription_reference', 'iyzico_customer_reference', 'current_period_end', 'canceled_at'])]
 class Subscription extends Model
@@ -43,6 +45,41 @@ class Subscription extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /**
+     * @return HasMany<Payment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    /**
+     * Record a charge for the payment history. Calling again with the same order reference only updates its status.
+     * The first charge is recorded at checkout without a reference; its success webhook then claims that row.
+     */
+    public function recordPayment(PaymentStatus $status, ?string $orderReference = null): Payment
+    {
+        $payment = $orderReference === null ? null : $this->payments()->firstWhere('iyzico_order_reference', $orderReference);
+
+        if ($payment === null && $orderReference !== null && $status === PaymentStatus::Paid) {
+            $payment = $this->payments()->whereNull('iyzico_order_reference')->first();
+        }
+
+        if ($payment !== null) {
+            $payment->update(['status' => $status, 'iyzico_order_reference' => $orderReference]);
+
+            return $payment;
+        }
+
+        return $this->payments()->create([
+            'user_id' => $this->user_id,
+            'plan_name' => $this->plan->name,
+            'amount' => $this->plan->price_monthly,
+            'status' => $status,
+            'iyzico_order_reference' => $orderReference,
+        ]);
     }
 
     /**

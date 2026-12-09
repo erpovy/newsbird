@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PaymentStatus;
 use App\Enums\SubscriptionStatus;
 use App\Http\Requests\StartCheckoutRequest;
 use App\Models\Plan;
@@ -94,6 +95,7 @@ class BillingController extends Controller
         }
 
         $subscription->markPaid($result['subscription_reference'], $result['customer_reference']);
+        $subscription->recordPayment(PaymentStatus::Paid);
 
         return to_route('plans.index')->with('status', "{$subscription->plan->name} aboneliğiniz başladı. Teşekkürler!");
     }

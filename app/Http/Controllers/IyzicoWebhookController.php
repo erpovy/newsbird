@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PaymentStatus;
 use App\Enums\SubscriptionStatus;
 use App\Models\Subscription;
 use App\Notifications\SubscriptionPaymentFailed;
@@ -34,24 +35,30 @@ class IyzicoWebhookController extends Controller
             return response('ignored');
         }
 
+        $orderReference = (string) ($payload['orderReferenceCode'] ?? '') ?: null;
+
         match ($payload['iyziEventType'] ?? null) {
-            'subscription.order.success' => $this->handleSuccess($subscription),
-            'subscription.order.failure' => $this->handleFailure($subscription),
+            'subscription.order.success' => $this->handleSuccess($subscription, $orderReference),
+            'subscription.order.failure' => $this->handleFailure($subscription, $orderReference),
             default => null,
         };
 
         return response('ok');
     }
 
-    private function handleSuccess(Subscription $subscription): void
+    private function handleSuccess(Subscription $subscription, ?string $orderReference): void
     {
+        $subscription->recordPayment(PaymentStatus::Paid, $orderReference);
+
         if (in_array($subscription->status, [SubscriptionStatus::Active, SubscriptionStatus::Unpaid], true)) {
             $subscription->markPaid();
         }
     }
 
-    private function handleFailure(Subscription $subscription): void
+    private function handleFailure(Subscription $subscription, ?string $orderReference): void
     {
+        $subscription->recordPayment(PaymentStatus::Failed, $orderReference);
+
         if ($subscription->status === SubscriptionStatus::Active) {
             $subscription->markUnpaid();
             $subscription->user->notify(new SubscriptionPaymentFailed($subscription));
