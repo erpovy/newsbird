@@ -12,6 +12,7 @@ use App\Models\Subscription;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\BankTransferApproved;
+use App\Notifications\BankTransferExpiring;
 use App\Services\PaymentMethods;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -185,6 +186,26 @@ class BankTransferTest extends TestCase
 
         $this->assertSame(SubscriptionStatus::Ended, $order->fresh()->status);
         $this->assertTrue($order->user->fresh()->currentPlan()->is($this->free));
+    }
+
+    public function test_customers_are_reminded_once_a_week_before_their_prepaid_period_ends(): void
+    {
+        Notification::fake();
+        $endingSoon = $this->bankOrder();
+        $endingSoon->update(['status' => SubscriptionStatus::Active, 'current_period_end' => now()->addDays(5)]);
+        $endingLater = $this->bankOrder();
+        $endingLater->update(['status' => SubscriptionStatus::Active, 'current_period_end' => now()->addDays(20)]);
+        $alreadyRenewing = $this->bankOrder();
+        $alreadyRenewing->update(['status' => SubscriptionStatus::Active, 'current_period_end' => now()->addDays(3)]);
+        $this->bankOrder(user: $alreadyRenewing->user);
+
+        $this->artisan('billing:remind-expiring')->assertSuccessful();
+        $this->artisan('billing:remind-expiring')->assertSuccessful();
+
+        Notification::assertSentToTimes($endingSoon->user, BankTransferExpiring::class, 1);
+        Notification::assertNotSentTo($endingLater->user, BankTransferExpiring::class);
+        Notification::assertNotSentTo($alreadyRenewing->user, BankTransferExpiring::class);
+        $this->assertNotNull($endingSoon->fresh()->reminded_at);
     }
 
     public function test_switching_card_payments_off_hides_and_blocks_checkout(): void

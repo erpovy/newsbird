@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['plan_id', 'status', 'payment_method', 'months', 'amount', 'bank_reference', 'checkout_token', 'iyzico_subscription_reference', 'iyzico_customer_reference', 'current_period_end', 'canceled_at'])]
+#[Fillable(['plan_id', 'status', 'payment_method', 'months', 'amount', 'bank_reference', 'reminded_at', 'checkout_token', 'iyzico_subscription_reference', 'iyzico_customer_reference', 'current_period_end', 'canceled_at'])]
 class Subscription extends Model
 {
     /** @use HasFactory<SubscriptionFactory> */
@@ -38,6 +38,7 @@ class Subscription extends Model
             'months' => 'integer',
             'amount' => 'integer',
             'current_period_end' => 'datetime',
+            'reminded_at' => 'datetime',
             'canceled_at' => 'datetime',
         ];
     }

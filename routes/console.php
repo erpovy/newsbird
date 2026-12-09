@@ -20,6 +20,8 @@ Schedule::command('queue:work --stop-when-empty --max-time=55 --tries=2')
 
 Schedule::command('billing:end-canceled')->hourly();
 
+Schedule::command('billing:remind-expiring')->dailyAt('10:00');
+
 Schedule::command('trackers:generate-briefs')->dailyAt('07:00');
 
 Schedule::command('queue:prune-failed --hours=168')->daily();
