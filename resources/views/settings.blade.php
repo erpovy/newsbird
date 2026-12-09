@@ -43,4 +43,24 @@
             </form>
         </section>
     </div>
+
+    @unless ($user->is_admin)
+        <section class="glass mt-6 p-6 sm:p-7" aria-labelledby="delete-heading">
+            <h2 id="delete-heading" class="text-lg font-semibold text-white">Hesabı sil</h2>
+            <p class="mt-1 text-sm text-white/55">
+                Hesabınız, takipleriniz, haber geçmişiniz ve arşiv aramalarınız kalıcı olarak silinir. Aktif aboneliğiniz varsa önce iptal edilir.
+                Bu işlem geri alınamaz. Ayrıntılar için <a href="{{ route('legal.privacy') }}" class="font-semibold text-white hover:underline">KVKK Aydınlatma Metni</a>.
+            </p>
+            <form method="POST" action="{{ route('account.destroy') }}" class="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end"
+                  onsubmit="return confirm('Hesabınız ve tüm verileriniz kalıcı olarak silinecek. Emin misiniz?')">
+                @csrf @method('DELETE')
+                <div class="flex-1">
+                    <label for="delete_password" class="field-label">Onaylamak için şifreniz</label>
+                    <input id="delete_password" name="password" type="password" required autocomplete="current-password" class="input">
+                    @error('password', 'deleteAccount')<p class="field-error">{{ $message }}</p>@enderror
+                </div>
+                <button type="submit" class="btn-danger">Hesabımı kalıcı olarak sil</button>
+            </form>
+        </section>
+    @endunless
 </x-layouts.app>

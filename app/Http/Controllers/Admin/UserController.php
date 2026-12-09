@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\DeleteUser;
 use App\Http\Controllers\Controller;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\Iyzico\IyzicoException;
-use App\Services\Iyzico\IyzicoGateway;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -78,22 +78,16 @@ class UserController extends Controller
     /**
      * Delete an account with its trackers and history, cancelling any recurring charge first.
      */
-    public function destroy(Request $request, User $user, IyzicoGateway $iyzico): RedirectResponse
+    public function destroy(Request $request, User $user, DeleteUser $deleteUser): RedirectResponse
     {
         $this->ensureNotSelf($request, $user);
 
-        $subscription = $user->activeSubscription();
-
-        if ($subscription !== null) {
-            try {
-                $iyzico->cancel($subscription->iyzico_subscription_reference);
-            } catch (IyzicoException $e) {
-                // Never delete a user whose card would keep being charged.
-                return back()->withErrors(['payment' => 'Abonelik iptal edilemediği için kullanıcı silinmedi: '.$e->getMessage()]);
-            }
+        try {
+            $deleteUser->handle($user);
+        } catch (IyzicoException $e) {
+            // Never delete a user whose card would keep being charged.
+            return back()->withErrors(['payment' => 'Abonelik iptal edilemediği için kullanıcı silinmedi: '.$e->getMessage()]);
         }
-
-        $user->delete();
 
         return back()->with('status', "{$user->email} silindi.");
     }

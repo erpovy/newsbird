@@ -33,6 +33,9 @@ class CreateNewUser implements CreatesNewUsers
                 Rule::unique(User::class),
             ],
             'password' => $this->passwordRules(),
+            'terms' => ['accepted'],
+        ], [
+            'terms.accepted' => 'Devam etmek için Kullanım Şartları\'nı kabul etmelisiniz.',
         ])->validate();
 
         return User::create([

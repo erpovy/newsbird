@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => view('welcome', ['plans' => Plan::orderBy('sort_order')->get()]))->name('home');
 
+Route::view('/gizlilik', 'legal.privacy')->name('legal.privacy');
+Route::view('/kullanim-sartlari', 'legal.terms')->name('legal.terms');
+
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::resource('trackers', TrackerController::class)->only(['store', 'show', 'update', 'destroy']);
@@ -27,6 +30,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/archive-search/{archiveSearch}', [ArchiveSearchController::class, 'destroy'])->name('articles.archive.destroy');
     Route::get('/plans', [PlanController::class, 'index'])->name('plans.index');
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
+    Route::delete('/settings/account', [SettingsController::class, 'destroy'])->middleware('throttle:5,1')->name('account.destroy');
 
     Route::controller(BillingController::class)->prefix('billing')->name('billing.')->group(function () {
         Route::get('/checkout/{plan:slug}', 'checkout')->name('checkout');

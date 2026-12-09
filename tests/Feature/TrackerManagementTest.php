@@ -136,6 +136,7 @@ class TrackerManagementTest extends TestCase
             'email' => 'ayse@example.com',
             'password' => 'gizli-sifre-123',
             'password_confirmation' => 'gizli-sifre-123',
+            'terms' => '1',
         ])->assertRedirect();
 
         $this->assertSame('free', User::where('email', 'ayse@example.com')->sole()->plan->slug);

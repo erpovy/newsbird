@@ -24,6 +24,10 @@
     </header>
 
     <main>
+        @if (session('status'))
+            <div class="mx-auto max-w-6xl px-4 pt-6 sm:px-6">@include('partials.flash')</div>
+        @endif
+
         {{-- Hero --}}
         <section class="mx-auto grid max-w-6xl items-center gap-12 px-4 pt-16 pb-20 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:pt-24" aria-labelledby="hero-heading">
             <div>
@@ -122,6 +126,10 @@
 
     <footer class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 border-t border-white/10 px-4 py-10 text-sm text-white/45 sm:flex-row sm:px-6">
         @include('partials.logo')
+        <nav aria-label="Yasal" class="flex gap-4">
+            <a href="{{ route('legal.privacy') }}" class="hover:text-white">KVKK ve Gizlilik</a>
+            <a href="{{ route('legal.terms') }}" class="hover:text-white">Kullanım Şartları</a>
+        </nav>
         <p>© {{ date('Y') }} {{ config('app.name') }}. Tüm hakları saklıdır.</p>
     </footer>
 </body>
