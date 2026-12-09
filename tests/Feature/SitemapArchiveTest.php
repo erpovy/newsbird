@@ -256,6 +256,34 @@ class SitemapArchiveTest extends TestCase
         $this->assertSame(['Faiz kararı', 'Arjantin kazandı - Dünya Kupası'], array_column($saved->fresh()->results, 'title'));
     }
 
+    public function test_migration_drops_items_whose_date_an_update_overwrote_and_queues_their_sitemaps_again(): void
+    {
+        $damagedSource = Source::factory()->create();
+        $healthySource = Source::factory()->create();
+        $item = fn (Source $source, string $url, string $publishedAt, string $createdAt): FeedItem => FeedItem::forceCreate([
+            'source_id' => $source->id, 'url' => $url, 'url_hash' => sha1($url), 'title' => 'Haber', 'search_text' => ' haber ',
+            'published_at' => $publishedAt, 'created_at' => $createdAt,
+        ]);
+        $overwritten = $item($damagedSource, 'https://a.test/1', '2026-12-09 18:09:11', '2026-12-09 15:00:00');
+        $old = $item($damagedSource, 'https://a.test/2', '2026-10-05 09:00:00', '2026-12-09 15:00:00');
+        $slightlyAhead = $item($healthySource, 'https://b.test/1', '2026-12-09 15:05:00', '2026-12-09 15:00:00');
+        $file = fn (Source $source): SitemapFile => SitemapFile::forceCreate([
+            'source_id' => $source->id, 'url' => "https://{$source->id}.test/sitemap.xml", 'url_hash' => sha1("{$source->id}"),
+            'depth' => 1, 'crawled_at' => now(), 'failures' => 2,
+        ]);
+        $damagedFile = $file($damagedSource);
+        $healthyFile = $file($healthySource);
+
+        (require database_path('migrations/2026_12_09_230100_stop_feed_item_dates_changing_on_update.php'))->up();
+
+        $this->assertModelMissing($overwritten);
+        $this->assertModelExists($old);
+        $this->assertModelExists($slightlyAhead);
+        $this->assertNull($damagedFile->fresh()->crawled_at);
+        $this->assertSame(0, $damagedFile->fresh()->failures);
+        $this->assertNotNull($healthyFile->fresh()->crawled_at);
+    }
+
     #[DataProvider('siteNameCases')]
     public function test_site_name_is_dropped_from_page_titles(string $title, string $expected): void
     {
