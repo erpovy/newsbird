@@ -66,7 +66,7 @@ class SitemapArchive
         // One file per source per round, so a site with thousands of files can't starve the others.
         // Indexes register new files as they are read, so rounds continue until the budget is spent.
         while ($read < $maxFiles) {
-            $sourceIds = $this->dueFiles($attempted)->distinct()->pluck('source_id');
+            $sourceIds = $this->dueFiles($attempted)->reorder()->distinct()->pluck('source_id');
 
             if ($sourceIds->isEmpty()) {
                 break;
@@ -115,7 +115,7 @@ class SitemapArchive
         $roots = $source->sitemap_url !== null ? [$source->sitemap_url] : $this->robotsSitemaps($source);
 
         if ($roots === []) {
-            $roots = ['https://www.'.$source->domain.'/sitemap.xml'];
+            $roots = ['https://www.'.Source::bareDomain($source->domain).'/sitemap.xml'];
         }
 
         $this->register($source, array_map(fn (string $url): array => ['url' => $url, 'lastmod' => null], $roots), 0);
@@ -277,7 +277,9 @@ class SitemapArchive
      */
     private function robotsSitemaps(Source $source): array
     {
-        foreach (['https://www.'.$source->domain.'/robots.txt', 'https://'.$source->domain.'/robots.txt'] as $robotsUrl) {
+        $domain = Source::bareDomain($source->domain);
+
+        foreach (['https://www.'.$domain.'/robots.txt', 'https://'.$domain.'/robots.txt'] as $robotsUrl) {
             $body = $this->fetch($robotsUrl);
 
             if ($body !== null && preg_match_all('/^\s*sitemap:\s*(\S+)/im', $body, $matches)) {

@@ -72,12 +72,20 @@ class Source extends Model
     }
 
     /**
+     * A domain lowercased and without a leading "www.".
+     */
+    public static function bareDomain(string $domain): string
+    {
+        return (string) preg_replace('/^www\./', '', strtolower(trim($domain)));
+    }
+
+    /**
      * Whether the given URL belongs to this source's domain or one of its subdomains.
      */
     public function ownsUrl(string $url): bool
     {
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        $domain = strtolower($this->domain);
+        $domain = self::bareDomain($this->domain);
 
         return $host === $domain || str_ends_with($host, '.'.$domain);
     }

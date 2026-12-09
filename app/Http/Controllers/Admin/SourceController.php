@@ -26,6 +26,9 @@ class SourceController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        // "www.ornek.com" and "ornek.com" are one source; store the bare domain so subdomain matching works.
+        $request->merge(['domain' => Source::bareDomain((string) $request->input('domain'))]);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'domain' => ['required', 'string', 'max:150', 'regex:/^[a-z0-9.-]+\.[a-z]{2,}$/i', Rule::unique(Source::class)],
@@ -33,7 +36,7 @@ class SourceController extends Controller
             'sitemap_url' => ['nullable', 'url:http,https', 'max:500'],
         ]);
 
-        Source::create([...$data, 'domain' => strtolower($data['domain'])]);
+        Source::create($data);
 
         return back()->with('status', 'Kaynak eklendi.');
     }

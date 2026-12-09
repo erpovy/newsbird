@@ -208,6 +208,21 @@ class SitemapArchiveTest extends TestCase
         $this->assertSame('Özgür özel ile görüşen dem parti', SitemapArchive::slugTitle('https://www.dw.com/tr/%C3%B6zg%C3%BCr-%C3%B6zel-ile-g%C3%B6r%C3%BC%C5%9Fen-dem-parti/a-80181626'));
     }
 
+    public function test_sources_added_with_www_are_stored_bare_and_own_both_hosts(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $this->actingAs($admin)->post(route('admin.sources.store'), ['name' => 'Çorum Haber', 'domain' => 'WWW.corumhaber.net'])->assertRedirect();
+
+        $source = Source::sole();
+        $this->assertSame('corumhaber.net', $source->domain);
+        $this->assertTrue($source->ownsUrl('https://www.corumhaber.net/haber/1'));
+        $this->assertTrue($source->ownsUrl('https://corumhaber.net/haber/1'));
+        $this->assertTrue((new Source(['domain' => 'www.corumhaber.net']))->ownsUrl('https://corumhaber.net/haber/1'));
+
+        $this->actingAs($admin)->post(route('admin.sources.store'), ['name' => 'Kopya', 'domain' => 'www.corumhaber.net'])->assertSessionHasErrors('domain');
+    }
+
     public function test_admin_sets_a_sitemap_address_when_adding_a_source(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
