@@ -306,6 +306,8 @@ class NewsSearch
             ->whereIn('source_id', $names->keys())
             ->where('published_at', '>=', $since)
             ->when($until !== null, fn ($q) => $q->where('published_at', '<=', $until))
+            // Trackers look for news of the last hours; an estimated date may put an old article there.
+            ->when($until === null, fn ($q) => $q->where('date_is_estimate', false))
             ->when($fullText !== '' && FeedItem::query()->getConnection()->getDriverName() === 'mysql',
                 fn ($q) => $q->whereFullText('search_text', $fullText, ['mode' => 'boolean']))
             ->where(function ($q) use ($terms): void {

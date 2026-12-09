@@ -6,6 +6,7 @@ use App\Jobs\FillArchiveSearchDetails;
 use App\Models\ArchiveSearch;
 use App\Models\FeedItem;
 use App\Models\Source;
+use App\Services\NewsSearch;
 use App\Services\SitemapArchive;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -104,6 +105,33 @@ class ArchiveDateAccuracyTest extends TestCase
         (new FillArchiveSearchDetails($saved))->handle(app(SitemapArchive::class));
 
         $this->assertSame([self::IN_MONTH], array_column($saved->fresh()->results, 'url'));
+    }
+
+    public function test_trackers_do_not_get_entries_whose_date_is_only_an_estimate(): void
+    {
+        $source = Source::factory()->create(['domain' => 'sabah.com.tr']);
+        $this->item($source, self::EDITED_LATER, now()->toDateTimeString(), needsDetails: true, isEstimate: true);
+        $this->item($source, self::IN_MONTH, now()->subHour()->toDateTimeString(), needsDetails: false);
+        Http::fake();
+
+        $found = app(NewsSearch::class)->search('tahmini', now()->subHours(6));
+
+        $this->assertSame([self::IN_MONTH], $found->pluck('url')->all());
+    }
+
+    public function test_a_file_without_a_month_does_not_overwrite_an_estimate_with_an_edit_date(): void
+    {
+        $source = Source::factory()->create(['domain' => 'sabah.com.tr', 'sitemap_url' => 'https://www.sabah.com.tr/sitemap/latest.xml']);
+        $estimated = $this->item($source, self::EDITED_LATER, '2026-10-31 23:59:59', needsDetails: true, isEstimate: true);
+        Http::fake(['www.sabah.com.tr/sitemap/latest.xml' => Http::response(
+            '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            .'<url><loc>'.self::EDITED_LATER.'</loc><lastmod>2026-12-04T14:23:11+03:00</lastmod></url></urlset>',
+        )]);
+
+        app(SitemapArchive::class)->crawl(5);
+
+        $this->assertSame('2026-10-31 23:59:59', $estimated->fresh()->published_at->toDateTimeString());
+        $this->assertTrue($estimated->fresh()->date_is_estimate);
     }
 
     private function crawlMonthFile(?Source $source = null): void

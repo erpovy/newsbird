@@ -281,7 +281,11 @@ class SitemapArchive
 
         foreach (array_chunk(array_values($rows), self::INSERT_CHUNK) as $chunk) {
             FeedItem::insertOrIgnore($chunk);
-            $this->correctUnreadDates($chunk);
+
+            // Only a monthly file knows the article's month; an undated list's lastmod may be an edit date.
+            if ($period !== null) {
+                $this->correctUnreadDates($chunk);
+            }
         }
 
         return count($rows);
@@ -524,7 +528,8 @@ class SitemapArchive
         }
 
         try {
-            return CarbonImmutable::parse(trim($value))->setTimezone(config('app.timezone'));
+            // The database keeps whole seconds; fractions would make stored and read dates never compare equal.
+            return CarbonImmutable::parse(trim($value))->setTimezone(config('app.timezone'))->startOfSecond();
         } catch (Throwable) {
             return null;
         }
