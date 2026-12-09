@@ -44,6 +44,8 @@
         </section>
     </div>
 
+    @include('partials.two-factor-settings')
+
     @unless ($user->is_admin)
         <section class="glass mt-6 p-6 sm:p-7" aria-labelledby="delete-heading">
             <h2 id="delete-heading" class="text-lg font-semibold text-white">Hesabı sil</h2>

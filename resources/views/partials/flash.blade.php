@@ -3,6 +3,10 @@
         'profile-information-updated' => 'Profil bilgileriniz güncellendi.',
         'password-updated' => 'Şifreniz güncellendi.',
         'verification-link-sent' => 'Yeni doğrulama bağlantısı e-posta adresinize gönderildi.',
+        'two-factor-authentication-enabled' => 'QR kodu doğrulama uygulamanızla tarayıp kodu girin.',
+        'two-factor-authentication-confirmed' => 'İki adımlı doğrulama açıldı.',
+        'two-factor-authentication-disabled' => 'İki adımlı doğrulama kapatıldı.',
+        'recovery-codes-generated' => 'Yeni kurtarma kodları oluşturuldu; eskileri artık geçersiz.',
     ];
     $status = session('status');
 @endphp
