@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ArchiveSearch;
 use App\Models\FeedItem;
 use App\Models\Plan;
 use App\Models\SitemapFile;
@@ -226,7 +227,33 @@ class SitemapArchiveTest extends TestCase
             'domain' => ['Rezervler azaldı - sozcu.com.tr', 'Rezervler azaldı'],
             'other ending kept' => ['Arjantin kazandı - Dünya Kupası', 'Arjantin kazandı - Dünya Kupası'],
             'no separator' => ['Sözcü yazarı açıkladı', 'Sözcü yazarı açıkladı'],
+            'section label' => ['Rezervler azaldı | Türkiye Ekonomisi Haberleri', 'Rezervler azaldı'],
+            'all-filler section label' => ['Faiz kararı | Son Dakika Haberleri', 'Faiz kararı'],
+            'video then site name' => ['Faiz indirimi geldi! | Video | SÖZCÜ', 'Faiz indirimi geldi!'],
+            'long ending ending in haberler kept' => ['Gündem - Bakan açıkladı ve yeni haberler geliyor', 'Gündem - Bakan açıkladı ve yeni haberler geliyor'],
         ];
+    }
+
+    public function test_migration_cleans_titles_already_stored(): void
+    {
+        $source = Source::factory()->create(['name' => 'Sözcü', 'domain' => 'sozcu.com.tr']);
+        $item = FeedItem::create([
+            'source_id' => $source->id,
+            'url' => 'https://www.sozcu.com.tr/a',
+            'url_hash' => sha1('https://www.sozcu.com.tr/a'),
+            'title' => 'Rezervler azaldı - Sözcü Gazetesi',
+            'search_text' => ' rezervler azaldi ',
+            'published_at' => now(),
+        ]);
+        $saved = ArchiveSearch::factory()->create(['results' => [
+            ['title' => 'Faiz kararı | Türkiye Ekonomisi Haberleri', 'url' => 'https://www.sozcu.com.tr/b', 'source_name' => 'Sözcü', 'published_at' => now()->toIso8601String()],
+            ['title' => 'Arjantin kazandı - Dünya Kupası', 'url' => 'https://x.test/c', 'source_name' => 'Silinmiş', 'published_at' => now()->toIso8601String()],
+        ]]);
+
+        (require database_path('migrations/2026_12_09_211149_strip_site_names_from_article_titles.php'))->up();
+
+        $this->assertSame('Rezervler azaldı', $item->fresh()->title);
+        $this->assertSame(['Faiz kararı', 'Arjantin kazandı - Dünya Kupası'], array_column($saved->fresh()->results, 'title'));
     }
 
     #[DataProvider('siteNameCases')]

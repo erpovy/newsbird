@@ -44,6 +44,11 @@ class SitemapArchive
     private const PAGE_CONCURRENCY = 8;
 
     /**
+     * A title ending like "| Türkiye Ekonomisi Haberleri" is a section label; longer endings may be the headline itself.
+     */
+    private const SECTION_LABEL_MAX_WORDS = 4;
+
+    /**
      * Words that decorate a site name in page titles ("Sözcü Gazetesi", "Ekonomim.com", "Son Dakika Haberleri").
      */
     private const SITE_NAME_FILLER = ['gazetesi', 'gazete', 'haber', 'haberleri', 'haberler', 'son', 'dakika', 'online', 'tv', 'www', 'com', 'tr', 'net', 'org'];
@@ -397,23 +402,36 @@ class SitemapArchive
     }
 
     /**
-     * Page titles often end with the site's name ("... - Sözcü Gazetesi", "... | STAR"). That last part is dropped
-     * only when, apart from words like "gazetesi" or "com", it is exactly the source name or domain, so a title like
+     * Page titles often end with the site's name ("... - Sözcü Gazetesi", "... | STAR") or a section label
+     * ("... | Türkiye Ekonomisi Haberleri", "... | Video"). Those endings are dropped, one at a time from the end.
+     * A site name must match the source name or domain apart from words like "gazetesi" or "com", so a title like
      * "... - Dünya Kupası" on the Dünya newspaper keeps its ending.
      */
     public static function withoutSiteName(string $title, Source $source): string
     {
-        if (! preg_match('/^(.+?)\s+[-|–—]+\s+([^-|–—]+)$/u', $title, $match)) {
-            return $title;
+        while (preg_match('/^(.+?)\s+[-|–—]+\s+([^-|–—]+)$/u', $title, $match) && self::isTitleSuffix($match[2], $source)) {
+            $title = trim($match[1]);
         }
 
-        $suffix = self::nameWords($match[2]);
-        $isSiteName = $suffix !== '' && in_array($suffix, [
+        return $title;
+    }
+
+    private static function isTitleSuffix(string $suffix, Source $source): bool
+    {
+        $words = preg_split('/[^a-z0-9]+/', Str::lower(Str::ascii($suffix)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $isSectionLabel = $words === ['video']
+            || (count($words) <= self::SECTION_LABEL_MAX_WORDS && in_array(end($words), ['haberleri', 'haberler'], true));
+
+        if ($isSectionLabel) {
+            return true;
+        }
+
+        $name = self::nameWords($suffix);
+
+        return $name !== '' && in_array($name, [
             self::nameWords($source->name),
             self::nameWords(Str::before(Source::bareDomain($source->domain), '.')),
         ], true);
-
-        return $isSiteName ? trim($match[1]) : $title;
     }
 
     private static function nameWords(string $name): string
