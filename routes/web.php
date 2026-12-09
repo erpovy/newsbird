@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\OverviewController;
 use App\Http\Controllers\Admin\PlanController as AdminPlanController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Admin\SourceController;
@@ -40,6 +41,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('can:admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', OverviewController::class)->name('overview.index');
         Route::resource('sources', SourceController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::resource('plans', AdminPlanController::class)->only(['index', 'update']);
         Route::resource('users', UserController::class)->only(['index', 'update', 'destroy']);

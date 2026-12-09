@@ -29,7 +29,7 @@ class AdminTest extends TestCase
 
     public function test_admin_link_is_shown_only_to_admins(): void
     {
-        $adminUrl = route('admin.users.index');
+        $adminUrl = route('admin.overview.index');
 
         $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertDontSee($adminUrl);
         $this->actingAs(User::factory()->admin()->create())->get(route('dashboard'))->assertSee($adminUrl);

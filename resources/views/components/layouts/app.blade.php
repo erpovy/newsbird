@@ -29,7 +29,7 @@
 
             <div class="ml-auto flex items-center gap-2">
                 @can('admin')
-                    <a href="{{ route('admin.users.index') }}" class="btn-glass btn-sm">Yönetim</a>
+                    <a href="{{ route('admin.overview.index') }}" class="btn-glass btn-sm">Yönetim</a>
                 @endcan
                 <span class="hidden text-right leading-tight md:block">
                     <span class="block text-xs font-semibold text-white">{{ auth()->user()->name }}</span>
