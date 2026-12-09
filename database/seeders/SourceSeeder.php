@@ -36,7 +36,7 @@ class SourceSeeder extends Seeder
             ['name' => 'T24', 'domain' => 't24.com.tr', 'feed_url' => null],
             ['name' => 'BirGün', 'domain' => 'birgun.net', 'feed_url' => 'https://www.birgun.net/rss/home'],
             ['name' => 'Yeni Şafak', 'domain' => 'yenisafak.com', 'feed_url' => 'https://www.yenisafak.com/rss?category=gundem'],
-            ['name' => 'Haber7', 'domain' => 'haber7.com', 'feed_url' => null],
+            ['name' => 'Haber7', 'domain' => 'haber7.com', 'feed_url' => 'https://i12.haber7.net/sondakika/newsstand/latest.xml'],
             ['name' => 'A Haber', 'domain' => 'ahaber.com.tr', 'feed_url' => 'https://www.ahaber.com.tr/rss/anasayfa.xml'],
             ['name' => 'Star', 'domain' => 'star.com.tr', 'feed_url' => 'https://www.star.com.tr/rss/rss.asp'],
             ['name' => 'Karar', 'domain' => 'karar.com', 'feed_url' => 'https://www.karar.com/service/rss.php'],
