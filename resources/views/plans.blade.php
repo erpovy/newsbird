@@ -18,6 +18,10 @@
                 <p class="mt-0.5 text-white/55">
                     @switch($latestSubscription->status)
                         @case(\App\Enums\SubscriptionStatus::Active)
+                            @if ($latestSubscription->payment_method === \App\Enums\PaymentMethod::BankTransfer)
+                                Havale ile ödendi; planınız {{ $latestSubscription->current_period_end?->format('d.m.Y') }} tarihine kadar açık. Süre dolmadan yeniden havale yaparak uzatabilirsiniz.
+                                @break
+                            @endif
                             Sonraki ödeme yaklaşık {{ $latestSubscription->current_period_end?->subDay()->format('d.m.Y') }} tarihinde kartınızdan otomatik çekilecek.
                             @break
                         @case(\App\Enums\SubscriptionStatus::Canceled)
@@ -40,21 +44,60 @@
         </section>
     @endif
 
+    @if ($pendingBankOrder)
+        <section class="glass-strong mt-6 !rounded-3xl p-5 sm:p-6" aria-labelledby="bank-order-heading">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                    <h2 id="bank-order-heading" class="font-semibold text-white">Havale bekleniyor · {{ $pendingBankOrder->plan->name }}, {{ $pendingBankOrder->months }} ay</h2>
+                    <p class="mt-1 text-sm text-white/55">Ödemeniz onaylanınca planınız açılır.</p>
+                </div>
+                <form method="POST" action="{{ route('billing.bank-transfer.destroy', $pendingBankOrder) }}" onsubmit="return confirm('Havale siparişi iptal edilsin mi?')">
+                    @csrf @method('DELETE')
+                    <button type="submit" class="btn-glass btn-sm">Siparişi iptal et</button>
+                </form>
+            </div>
+            <dl class="mt-5 grid gap-4 text-sm sm:grid-cols-2">
+                @foreach ([
+                    ['Tutar', number_format($pendingBankOrder->amount / 100, 0, ',', '.').' ₺'],
+                    ['Açıklamaya yazın', $pendingBankOrder->bank_reference],
+                    ['Banka', $bank['name']],
+                    ['Hesap sahibi', $bank['holder']],
+                ] as [$label, $value])
+                    <div>
+                        <dt class="text-xs tracking-wide text-white/50 uppercase">{{ $label }}</dt>
+                        <dd class="mt-1 font-semibold text-white">{{ $value }}</dd>
+                    </div>
+                @endforeach
+                <div class="sm:col-span-2">
+                    <dt class="text-xs tracking-wide text-white/50 uppercase">IBAN</dt>
+                    <dd class="mt-1 font-mono text-base font-semibold text-white select-all">{{ \App\Services\PaymentMethods::formatIban($bank['iban']) }}</dd>
+                </div>
+            </dl>
+            @if ($bank['note'])
+                <p class="mt-4 text-sm text-white/65">{{ $bank['note'] }}</p>
+            @endif
+        </section>
+    @endif
+
     <div class="mt-10 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
         @foreach ($plans as $plan)
-            @php
-                $isCurrent = $plan->id === $currentPlan->id;
-                $cta = match (true) {
-                    $isCurrent => '<span class="btn-glass w-full opacity-70">Mevcut planınız</span>',
-                    ! $plan->isPurchasable(), auth()->user()->isTeamGuest() => '',
-                    $activeSubscription !== null => '<form method="POST" action="'.e(route('billing.upgrade', $plan)).'" onsubmit="return confirm(\''.e($plan->name).' planına geçilsin mi? Yeni ücret hemen geçerli olur.\')">'.csrf_field().'<button type="submit" class="btn-primary w-full">'.e($plan->name).' plana geç</button></form>',
-                    default => '<a href="'.e(route('billing.checkout', $plan)).'" class="btn-primary w-full">Abone ol</a>',
-                };
-            @endphp
-            @include('partials.plan-card', ['featured' => $plan->slug === 'pro', 'cta' => new \Illuminate\Support\HtmlString($cta)])
+            @include('partials.plan-card', [
+                'featured' => $plan->slug === 'pro',
+                'cta' => new \Illuminate\Support\HtmlString(view('partials.plan-cta', [
+                    'plan' => $plan,
+                    'isCurrent' => $plan->id === $currentPlan->id,
+                    'activeSubscription' => $activeSubscription,
+                    'iyzicoEnabled' => $iyzicoEnabled,
+                    'bankTransferEnabled' => $bankTransferEnabled,
+                    'bankMonths' => $bankMonths,
+                ])->render()),
+            ])
         @endforeach
     </div>
-    <p class="mt-6 text-center text-xs text-white/45">Ödemeler iyzico ile alınır ve her ay otomatik yenilenir. İstediğiniz zaman iptal edebilirsiniz.</p>
+    <p class="mt-6 text-center text-xs text-white/45">
+        @if ($iyzicoEnabled)Kartla ödemeler iyzico ile alınır ve her ay otomatik yenilenir; istediğiniz zaman iptal edebilirsiniz.@endif
+        @if ($bankTransferEnabled)Banka havalesiyle 1, 3 veya 12 aylık ön ödeme yapabilirsiniz.@endif
+    </p>
 
     @if ($payments->isNotEmpty())
         <section class="glass mt-10 overflow-x-auto p-2" aria-labelledby="payments-heading">

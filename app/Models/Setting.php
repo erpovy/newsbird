@@ -13,6 +13,18 @@ class Setting extends Model
 {
     public const AI_BRIEF_ENABLED = 'ai_brief_enabled';
 
+    public const PAYMENT_IYZICO_ENABLED = 'payment_iyzico_enabled';
+
+    public const PAYMENT_BANK_ENABLED = 'payment_bank_enabled';
+
+    public const BANK_NAME = 'bank_name';
+
+    public const BANK_ACCOUNT_HOLDER = 'bank_account_holder';
+
+    public const BANK_IBAN = 'bank_iban';
+
+    public const BANK_NOTE = 'bank_note';
+
     protected $primaryKey = 'key';
 
     protected $keyType = 'string';

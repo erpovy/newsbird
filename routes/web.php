@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\BankTransferController as AdminBankTransferController;
 use App\Http\Controllers\Admin\OverviewController;
 use App\Http\Controllers\Admin\PlanController as AdminPlanController;
 use App\Http\Controllers\Admin\SettingController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\ArchiveSearchController;
 use App\Http\Controllers\ArchiveSearchPdfController;
 use App\Http\Controllers\ArticleController;
+use App\Http\Controllers\BankTransferController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\IyzicoWebhookController;
@@ -52,6 +54,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/upgrade/{plan:slug}', 'upgrade')->name('upgrade');
         Route::post('/cancel', 'cancel')->name('cancel');
     });
+    Route::post('/billing/bank-transfer/{plan:slug}', [BankTransferController::class, 'store'])->middleware('throttle:10,1')->name('billing.bank-transfer.store');
+    Route::delete('/billing/bank-transfer/{subscription}', [BankTransferController::class, 'destroy'])->name('billing.bank-transfer.destroy');
 
     Route::middleware('can:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/', OverviewController::class)->name('overview.index');
@@ -62,6 +66,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('users/{user}/suspension', [UserController::class, 'toggleSuspension'])->name('users.suspension');
         Route::get('settings', [SettingController::class, 'index'])->name('settings.index');
         Route::patch('settings/ai-brief', [SettingController::class, 'toggleBrief'])->name('settings.brief');
+        Route::patch('settings/payments', [SettingController::class, 'updatePayments'])->name('settings.payments');
+        Route::get('bank-transfers', [AdminBankTransferController::class, 'index'])->name('bank-transfers.index');
+        Route::post('bank-transfers/{subscription}/approve', [AdminBankTransferController::class, 'approve'])->name('bank-transfers.approve');
+        Route::post('bank-transfers/{subscription}/reject', [AdminBankTransferController::class, 'reject'])->name('bank-transfers.reject');
     });
 });
 

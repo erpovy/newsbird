@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SubscriptionStatus;
 use App\Http\Requests\StartCheckoutRequest;
@@ -10,6 +11,7 @@ use App\Models\Subscription;
 use App\Services\Iyzico\BillingDetails;
 use App\Services\Iyzico\IyzicoException;
 use App\Services\Iyzico\IyzicoGateway;
+use App\Services\PaymentMethods;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +20,7 @@ use Illuminate\View\View;
 
 class BillingController extends Controller
 {
-    public function __construct(private IyzicoGateway $iyzico) {}
+    public function __construct(private IyzicoGateway $iyzico, private PaymentMethods $methods) {}
 
     /**
      * Ask for the billing details iyzico needs before opening the payment form.
@@ -153,12 +155,21 @@ class BillingController extends Controller
      */
     private function guardPurchase(Request $request, Plan $plan): ?RedirectResponse
     {
-        if (! $plan->isPurchasable()) {
+        if (! $plan->isPurchasable() || ! $this->methods->iyzicoEnabled()) {
             return to_route('plans.index')->withErrors(['payment' => 'Bu plan şu anda online satın alınamıyor.']);
         }
 
         if ($request->user()->isTeamGuest()) {
             return to_route('plans.index')->withErrors(['payment' => 'Takım planını yalnızca takım sahibi değiştirebilir.']);
+        }
+
+        $prepaid = $request->user()->subscriptions()
+            ->where('payment_method', PaymentMethod::BankTransfer)
+            ->where('status', SubscriptionStatus::Active)
+            ->first();
+
+        if ($prepaid !== null) {
+            return to_route('plans.index')->withErrors(['payment' => 'Havaleyle ödenen planınız '.$prepaid->current_period_end->format('d.m.Y').' tarihine kadar sürüyor. Bu tarihten sonra kartla abone olabilirsiniz.']);
         }
 
         if ($request->user()->activeSubscription() !== null) {

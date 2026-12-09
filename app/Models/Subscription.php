@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\SubscriptionStatus;
 use Database\Factories\SubscriptionFactory;
@@ -11,11 +12,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['plan_id', 'status', 'checkout_token', 'iyzico_subscription_reference', 'iyzico_customer_reference', 'current_period_end', 'canceled_at'])]
+#[Fillable(['plan_id', 'status', 'payment_method', 'months', 'amount', 'bank_reference', 'checkout_token', 'iyzico_subscription_reference', 'iyzico_customer_reference', 'current_period_end', 'canceled_at'])]
 class Subscription extends Model
 {
     /** @use HasFactory<SubscriptionFactory> */
     use HasFactory;
+
+    /**
+     * @var array<string, string>
+     */
+    protected $attributes = [
+        'payment_method' => 'iyzico',
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -26,6 +34,9 @@ class Subscription extends Model
     {
         return [
             'status' => SubscriptionStatus::class,
+            'payment_method' => PaymentMethod::class,
+            'months' => 'integer',
+            'amount' => 'integer',
             'current_period_end' => 'datetime',
             'canceled_at' => 'datetime',
         ];
@@ -59,7 +70,7 @@ class Subscription extends Model
      * Record a charge for the payment history. Calling again with the same order reference only updates its status.
      * The first charge is recorded at checkout without a reference; its success webhook then claims that row.
      */
-    public function recordPayment(PaymentStatus $status, ?string $orderReference = null): Payment
+    public function recordPayment(PaymentStatus $status, ?string $orderReference = null, ?int $amount = null): Payment
     {
         $payment = $orderReference === null ? null : $this->payments()->firstWhere('iyzico_order_reference', $orderReference);
 
@@ -76,7 +87,7 @@ class Subscription extends Model
         return $this->payments()->create([
             'user_id' => $this->user_id,
             'plan_name' => $this->plan->name,
-            'amount' => $this->plan->price_monthly,
+            'amount' => $amount ?? $this->plan->price_monthly,
             'status' => $status,
             'iyzico_order_reference' => $orderReference,
         ]);

@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\PaymentMethod;
 use App\Enums\SubscriptionStatus;
 use App\Models\Plan;
 use App\Models\Subscription;
@@ -39,6 +40,23 @@ class SubscriptionFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'status' => SubscriptionStatus::Pending,
             'checkout_token' => (string) Str::uuid(),
+            'iyzico_subscription_reference' => null,
+            'iyzico_customer_reference' => null,
+            'current_period_end' => null,
+        ]);
+    }
+
+    /**
+     * A bank transfer order waiting for an admin to confirm the money arrived.
+     */
+    public function bankTransfer(int $months = 1): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'status' => SubscriptionStatus::Pending,
+            'payment_method' => PaymentMethod::BankTransfer,
+            'months' => $months,
+            'amount' => 14900 * $months,
+            'bank_reference' => 'NB-'.Str::upper(Str::random(6)),
             'iyzico_subscription_reference' => null,
             'iyzico_customer_reference' => null,
             'current_period_end' => null,
