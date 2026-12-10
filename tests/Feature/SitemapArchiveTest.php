@@ -231,6 +231,11 @@ class SitemapArchiveTest extends TestCase
             'all-filler section label' => ['Faiz kararı | Son Dakika Haberleri', 'Faiz kararı'],
             'video then site name' => ['Faiz indirimi geldi! | Video | SÖZCÜ', 'Faiz indirimi geldi!'],
             'long ending ending in haberler kept' => ['Gündem - Bakan açıkladı ve yeni haberler geliyor', 'Gündem - Bakan açıkladı ve yeni haberler geliyor'],
+            'breaking news prefix' => ['SON DAKİKA | Faiz kararı açıklandı', 'Faiz kararı açıklandı'],
+            'breaking news story prefix' => ['SON DAKİKA HABERİ: Deprem oldu - Sözcü', 'Deprem oldu'],
+            'breaking news list prefix' => ['Son dakika haberler | Bakan açıkladı', 'Bakan açıkladı'],
+            'breaking news words in the title kept' => ['Son dakika golüyle kazandı', 'Son dakika golüyle kazandı'],
+            'watch video label' => ['Bakan konuştu - VİDEO İZLE', 'Bakan konuştu'],
         ];
     }
 
@@ -254,6 +259,28 @@ class SitemapArchiveTest extends TestCase
 
         $this->assertSame('Rezervler azaldı', $item->fresh()->title);
         $this->assertSame(['Faiz kararı', 'Arjantin kazandı - Dünya Kupası'], array_column($saved->fresh()->results, 'title'));
+    }
+
+    public function test_migration_cleans_feed_and_bing_titles_already_stored(): void
+    {
+        $source = Source::factory()->create(['name' => 'Yeni Şafak', 'domain' => 'yenisafak.com']);
+        $item = FeedItem::create([
+            'source_id' => $source->id, 'url' => 'https://www.yenisafak.com/a', 'url_hash' => sha1('https://www.yenisafak.com/a'),
+            'title' => 'SON DAKİKA | Bakan konuştu - VİDEO İZLE', 'search_text' => ' bakan konustu ', 'published_at' => now(),
+        ]);
+        $kept = FeedItem::create([
+            'source_id' => $source->id, 'url' => 'https://www.yenisafak.com/b', 'url_hash' => sha1('https://www.yenisafak.com/b'),
+            'title' => 'Son dakika golüyle kazandı', 'search_text' => ' son dakika ', 'published_at' => now(),
+        ]);
+        $saved = ArchiveSearch::factory()->create(['results' => [
+            ['title' => 'Faiz kararı - Yeni Şafak', 'url' => 'https://www.yenisafak.com/c', 'source_name' => 'Yeni Şafak', 'published_at' => now()->toIso8601String()],
+        ]]);
+
+        (require database_path('migrations/2026_12_10_130000_clean_breaking_news_prefixes_from_titles.php'))->up();
+
+        $this->assertSame('Bakan konuştu', $item->fresh()->title);
+        $this->assertSame('Son dakika golüyle kazandı', $kept->fresh()->title);
+        $this->assertSame(['Faiz kararı'], array_column($saved->fresh()->results, 'title'));
     }
 
     public function test_migration_drops_items_whose_date_an_update_overwrote_and_queues_their_sitemaps_again(): void
@@ -313,11 +340,11 @@ class SitemapArchiveTest extends TestCase
     }
 
     #[DataProvider('siteNameCases')]
-    public function test_site_name_is_dropped_from_page_titles(string $title, string $expected): void
+    public function test_titles_lose_site_names_section_labels_and_breaking_news_prefixes(string $title, string $expected): void
     {
         $source = new Source(['name' => 'Sözcü', 'domain' => 'sozcu.com.tr']);
 
-        $this->assertSame($expected, SitemapArchive::withoutSiteName($title, $source));
+        $this->assertSame($expected, SitemapArchive::cleanTitle($title, $source));
     }
 
     /**

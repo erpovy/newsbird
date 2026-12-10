@@ -181,7 +181,7 @@ class NewsSearch
                 continue;
             }
 
-            $parsed = $this->parseItem($item, $source->name);
+            $parsed = $this->parseItem($item, $source);
 
             if ($parsed !== null) {
                 $items->push([...$parsed, 'url' => $url]);
@@ -264,7 +264,7 @@ class NewsSearch
         $rows = [];
 
         foreach ($entries ?? [] as $entry) {
-            $parsed = $this->parseItem($entry, $source->name);
+            $parsed = $this->parseItem($entry, $source);
 
             if ($parsed === null) {
                 continue;
@@ -353,7 +353,7 @@ class NewsSearch
      *
      * @return array{title: string, url: string, source_name: string, published_at: CarbonImmutable}|null
      */
-    private function parseItem(SimpleXMLElement $item, string $sourceName): ?array
+    private function parseItem(SimpleXMLElement $item, Source $source): ?array
     {
         $title = trim(html_entity_decode((string) $item->title, ENT_QUOTES | ENT_HTML5));
         $url = trim((string) $item->link) ?: trim((string) ($item->link['href'] ?? ''));
@@ -376,9 +376,9 @@ class NewsSearch
         }
 
         return [
-            'title' => Str::limit($title, 490),
+            'title' => Str::limit(SitemapArchive::cleanTitle($title, $source), 490),
             'url' => $url,
-            'source_name' => $sourceName,
+            'source_name' => $source->name,
             'published_at' => $publishedAt,
         ];
     }

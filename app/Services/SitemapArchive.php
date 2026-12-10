@@ -49,6 +49,12 @@ class SitemapArchive
     private const SECTION_LABEL_MAX_WORDS = 4;
 
     /**
+     * "SON DAKİKA |", "Son dakika haberi:", "Son dakika haberler |": a label, not part of the headline.
+     * Only with a separator after it, so "Son dakika golüyle kazandı" keeps its words.
+     */
+    private const BREAKING_NEWS_PREFIX = '/^\s*son\s+dak[iİıI]ka(?:\s+haber(?:[iİ]|ler[iİ]?))?\s*[|:!\-–—]+\s*/iu';
+
+    /**
      * Words that decorate a site name in page titles ("Sözcü Gazetesi", "Ekonomim.com", "Son Dakika Haberleri").
      */
     private const SITE_NAME_FILLER = ['gazetesi', 'gazete', 'haber', 'haberleri', 'haberler', 'son', 'dakika', 'online', 'tv', 'www', 'com', 'tr', 'net', 'org'];
@@ -160,7 +166,7 @@ class SitemapArchive
 
             $html = $response->successful() ? $response->body() : '';
             $title = self::pageTitle($html);
-            $title = $title !== null ? self::withoutSiteName($title, $item->source) : null;
+            $title = $title !== null ? self::cleanTitle($title, $item->source) : null;
             $publishedAt = self::pagePublishedAt($html);
 
             $item->forceFill(array_filter([
@@ -457,6 +463,17 @@ class SitemapArchive
     }
 
     /**
+     * A title as readers should see it: no "SON DAKİKA |" style prefix, no site name or section label at the end.
+     * Every title is cleaned this way, whether it comes from a feed, Bing or the article page.
+     */
+    public static function cleanTitle(string $title, Source $source): string
+    {
+        $withoutPrefix = trim((string) preg_replace(self::BREAKING_NEWS_PREFIX, '', $title));
+
+        return self::withoutSiteName($withoutPrefix !== '' ? $withoutPrefix : $title, $source);
+    }
+
+    /**
      * Page titles often end with the site's name ("... - Sözcü Gazetesi", "... | STAR") or a section label
      * ("... | Türkiye Ekonomisi Haberleri", "... | Video"). Those endings are dropped, one at a time from the end.
      * A site name must match the source name or domain apart from words like "gazetesi" or "com", so a title like
@@ -474,7 +491,7 @@ class SitemapArchive
     private static function isTitleSuffix(string $suffix, Source $source): bool
     {
         $words = preg_split('/[^a-z0-9]+/', Str::lower(Str::ascii($suffix)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $isSectionLabel = $words === ['video']
+        $isSectionLabel = in_array($words, [['video'], ['video', 'izle']], true)
             || (count($words) <= self::SECTION_LABEL_MAX_WORDS && in_array(end($words), ['haberleri', 'haberler'], true));
 
         if ($isSectionLabel) {

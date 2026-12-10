@@ -150,6 +150,20 @@ class ArchiveSearchTest extends TestCase
             && $request['q'] === 'halil ibrahim aşgın' && $request['format'] === 'rss');
     }
 
+    public function test_feed_and_bing_titles_are_cleaned_like_page_titles(): void
+    {
+        $this->ingest([['SON DAKİKA | Ocak faiz kararı - AA', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300']]);
+        Http::fake(['www.bing.com/*' => Http::response($this->bingRss([
+            ['Son dakika haberi: Şubat faiz kararı - AA', 'https://www.aa.com.tr/subat', 'Mon, 22 Jan 2024 10:00:00 GMT', 'faiz'],
+        ]))]);
+
+        $this->actingAs($this->userOnPlan(true))
+            ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31']))
+            ->assertOk();
+
+        $this->assertSame(['Şubat faiz kararı', 'Ocak faiz kararı'], array_column(ArchiveSearch::sole()->results, 'title'));
+    }
+
     public function test_bing_is_left_alone_for_a_while_after_rate_limiting(): void
     {
         $this->ingest([]);
