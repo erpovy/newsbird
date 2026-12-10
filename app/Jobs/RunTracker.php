@@ -55,16 +55,18 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
         $lookbackHours = $tracker->last_run_at === null
             ? self::FIRST_RUN_LOOKBACK_HOURS
             : max(self::MIN_LOOKBACK_HOURS, $tracker->interval_hours->value * 2);
+        $since = now()->subHours($lookbackHours);
 
-        $found = $search->search($tracker->query, now()->subHours($lookbackHours));
+        $found = $search->search($tracker->query, $since);
 
         $known = $tracker->articles()
             ->whereIn('url_hash', $found->map(fn (array $item): string => sha1($item['url'])))
             ->pluck('url_hash')
             ->all();
 
-        $newArticles = $found
-            ->reject(fn (array $item): bool => in_array(sha1($item['url']), $known, true))
+        $newArticles = $search->withDetails($found->reject(fn (array $item): bool => in_array(sha1($item['url']), $known, true)))
+            // The article page may show an older date than the sitemap did.
+            ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since))
             ->map(fn (array $item) => $tracker->articles()->create([
                 ...$item,
                 'url_hash' => sha1($item['url']),

@@ -185,9 +185,12 @@ class TeamTest extends TestCase
         $this->actingAs($member)->patch(route('trackers.update', $tracker), ['email_notifications' => '1'])->assertRedirect();
         $this->actingAs($team->owner)->patch(route('trackers.update', $tracker), ['email_notifications' => '0'])->assertRedirect();
 
-        $this->mock(NewsSearch::class, fn (MockInterface $mock) => $mock->shouldReceive('search')->andReturn(collect([
-            ['title' => 'Haber', 'url' => 'https://a.test/1', 'source_name' => 'AA', 'published_at' => CarbonImmutable::now()],
-        ])));
+        $this->mock(NewsSearch::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('search')->andReturn(collect([
+                ['title' => 'Haber', 'url' => 'https://a.test/1', 'source_name' => 'AA', 'published_at' => CarbonImmutable::now()],
+            ]));
+            $mock->shouldReceive('withDetails')->andReturnArg(0);
+        });
         (new RunTracker($tracker))->handle(app(NewsSearch::class));
 
         Notification::assertSentTo($member, NewArticlesFound::class);

@@ -48,6 +48,11 @@ class NewsSearch
     private const DETAILS_PER_SEARCH = 20;
 
     /**
+     * Article pages read per tracker run before its new results are stored; 8 at a time with an 8s timeout stays under the job's 120s.
+     */
+    private const DETAILS_PER_TRACKER_RUN = 80;
+
+    /**
      * InnoDB's default FULLTEXT stopword list.
      */
     private const FULLTEXT_STOPWORDS = ['about', 'are', 'com', 'for', 'from', 'how', 'that', 'the', 'this', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'und', 'www'];
@@ -81,6 +86,39 @@ class NewsSearch
                 && ($until === null || $item['published_at']->lessThanOrEqualTo($until)))
             ->unique('url')
             ->sortByDesc(fn (array $item): int => $item['published_at']->getTimestamp())
+            ->values();
+    }
+
+    /**
+     * Sitemap results get their real title and date from the article page before they are stored for good
+     * (tracker articles and e-mails). Results whose page could not be read yet are left out for the next run.
+     *
+     * @param  Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonInterface}>  $results
+     * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonInterface}>
+     */
+    public function withDetails(Collection $results): Collection
+    {
+        $unread = FeedItem::query()
+            ->whereIn('url_hash', $results->map(fn (array $result): string => sha1($result['url'])))
+            ->where('needs_details', true)
+            ->latest('published_at')
+            ->get()
+            ->keyBy('url_hash');
+
+        // shortcut: past DETAILS_PER_TRACKER_RUN pages the rest wait a run and may leave the look-back window; queue the reading if trackers hit it.
+        $this->archive->fillDetails($unread->take(self::DETAILS_PER_TRACKER_RUN));
+
+        return $results
+            ->map(function (array $result) use ($unread): ?array {
+                $item = $unread->get(sha1($result['url']));
+
+                if ($item === null) {
+                    return $result;
+                }
+
+                return $item->needs_details ? null : [...$result, 'title' => $item->title, 'published_at' => $item->published_at];
+            })
+            ->filter()
             ->values();
     }
 

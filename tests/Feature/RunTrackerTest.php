@@ -3,10 +3,14 @@
 namespace Tests\Feature;
 
 use App\Jobs\RunTracker;
+use App\Models\FeedItem;
+use App\Models\Source;
 use App\Models\Tracker;
 use App\Notifications\NewArticlesFound;
 use App\Services\NewsSearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Mockery\MockInterface;
 use Tests\TestCase;
@@ -42,6 +46,7 @@ class RunTrackerTest extends TestCase
 
                 return collect();
             });
+            $mock->shouldReceive('withDetails')->andReturnArg(0);
         });
 
         (new RunTracker($tracker))->handle(app(NewsSearch::class));
@@ -62,6 +67,62 @@ class RunTrackerTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    public function test_articles_get_their_page_title_before_they_are_stored_and_emailed(): void
+    {
+        Notification::fake();
+        $tracker = Tracker::factory()->create(['query' => 'merkez bankası']);
+        $urls = $this->unreadSitemapItems(25);
+        Http::fake(['www.sozcu.com.tr/*' => fn ($request) => Http::response(
+            '<html><head><title>Merkez Bankası faizi sabit tuttu '.substr($request->url(), -2).' - Sözcü</title></head></html>',
+        )]);
+
+        (new RunTracker($tracker))->handle(app(NewsSearch::class));
+
+        $titles = $tracker->articles()->pluck('title');
+        $this->assertCount(25, $titles);
+        $this->assertSame([], $titles->reject(fn (string $title): bool => str_starts_with($title, 'Merkez Bankası faizi sabit tuttu'))->all());
+        $this->assertSame(0, FeedItem::whereIn('url', $urls)->where('needs_details', true)->count());
+        Notification::assertSentTo($tracker->user, fn (NewArticlesFound $n): bool => $n->articles->every(fn ($article): bool => str_starts_with($article->title, 'Merkez Bankası')));
+    }
+
+    public function test_articles_whose_page_cannot_be_read_wait_for_the_next_run(): void
+    {
+        Notification::fake();
+        $tracker = Tracker::factory()->create(['query' => 'merkez bankası']);
+        $this->unreadSitemapItems(1);
+        $isReachable = false;
+        Http::fake(['www.sozcu.com.tr/*' => function () use (&$isReachable) {
+            return $isReachable
+                ? Http::response('<html><head><title>Merkez Bankası faizi sabit tuttu</title></head></html>')
+                : throw new ConnectionException('timeout');
+        }]);
+
+        (new RunTracker($tracker))->handle(app(NewsSearch::class));
+
+        $this->assertSame(0, $tracker->articles()->count());
+        Notification::assertNothingSent();
+
+        $isReachable = true;
+        (new RunTracker($tracker->fresh()))->handle(app(NewsSearch::class));
+
+        $this->assertSame(['Merkez Bankası faizi sabit tuttu'], $tracker->articles()->pluck('title')->all());
+    }
+
+    public function test_articles_whose_page_shows_an_older_date_are_not_stored(): void
+    {
+        Notification::fake();
+        $tracker = Tracker::factory()->create(['query' => 'merkez bankası', 'last_run_at' => now()->subHour()]);
+        $this->unreadSitemapItems(21);
+        Http::fake(['www.sozcu.com.tr/*' => Http::response(
+            '<html><head><title>Merkez Bankası faizi sabit tuttu</title><meta property="article:published_time" content="'.now()->subMonths(3)->toIso8601String().'"></head></html>',
+        )]);
+
+        (new RunTracker($tracker))->handle(app(NewsSearch::class));
+
+        $this->assertSame(0, $tracker->articles()->count());
+        Notification::assertNothingSent();
+    }
+
     public function test_notification_mail_lists_article_links(): void
     {
         $tracker = Tracker::factory()->create(['query' => 'faiz']);
@@ -77,6 +138,26 @@ class RunTrackerTest extends TestCase
     }
 
     /**
+     * Sitemap entries of the last hours whose title still comes from their URL.
+     *
+     * @return list<string>
+     */
+    private function unreadSitemapItems(int $count): array
+    {
+        $source = Source::factory()->create(['name' => 'Sözcü', 'domain' => 'sozcu.com.tr']);
+
+        return collect(range(10, 9 + $count))->map(function (int $n) use ($source): string {
+            $url = "https://www.sozcu.com.tr/merkez-bankasi-faizi-sabit-tuttu-p{$n}";
+            FeedItem::create([
+                'source_id' => $source->id, 'url' => $url, 'url_hash' => sha1($url), 'title' => 'Merkez bankasi faizi sabit tuttu',
+                'search_text' => ' merkez bankasi faizi sabit tuttu ', 'published_at' => now()->subMinutes($n), 'needs_details' => true,
+            ]);
+
+            return $url;
+        })->all();
+    }
+
+    /**
      * @param  list<string>  $urls
      */
     private function fakeSearchResults(array $urls): void
@@ -88,6 +169,9 @@ class RunTrackerTest extends TestCase
             'published_at' => now()->toImmutable(),
         ]);
 
-        $this->mock(NewsSearch::class, fn (MockInterface $mock) => $mock->shouldReceive('search')->andReturn($items));
+        $this->mock(NewsSearch::class, function (MockInterface $mock) use ($items): void {
+            $mock->shouldReceive('search')->andReturn($items);
+            $mock->shouldReceive('withDetails')->andReturnArg(0);
+        });
     }
 }
