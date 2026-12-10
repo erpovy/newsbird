@@ -118,6 +118,15 @@ class ArchiveSearchTest extends TestCase
             ->assertDontSee('Haber 51.');
     }
 
+    public function test_cut_notice_counts_the_results_left_after_dates_were_corrected(): void
+    {
+        $results = array_map(fn (int $i): array => ['title' => "Haber {$i}", 'url' => "https://www.aa.com.tr/{$i}", 'source_name' => 'AA',
+            'published_at' => CarbonImmutable::parse('2024-01-31 12:00')->subDays($i)->toIso8601String()], range(1, 3));
+        $search = ArchiveSearch::factory()->make(['results' => $results, 'is_truncated' => true]);
+
+        $this->assertSame('En yeni 3 haber gösteriliyor; en eskisi 28.01.2024 12:00. Tamamı için tarih aralığını daraltın.', $search->truncationNotice());
+    }
+
     public function test_archive_search_adds_bing_news_results_from_trusted_sources(): void
     {
         $this->ingest([]);

@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Services\NewsSearch;
 use Database\Factories\ArchiveSearchFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -63,7 +62,7 @@ class ArchiveSearch extends Model
             return null;
         }
 
-        return 'En yeni '.number_format(NewsSearch::MAX_INDEX_RESULTS, 0, ',', '.').' haber gösteriliyor; en eskisi '
+        return 'En yeni '.number_format(count($this->results), 0, ',', '.').' haber gösteriliyor; en eskisi '
             .$oldest->published_at->format('d.m.Y H:i').'. Tamamı için tarih aralığını daraltın.';
     }
 }
