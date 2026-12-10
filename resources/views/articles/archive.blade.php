@@ -41,14 +41,22 @@
                     @if ($notice = $current->truncationNotice())
                         <p class="mx-3 mb-3 rounded-2xl bg-amber-300/10 px-4 py-3 text-sm text-amber-100" role="status">{{ $notice }}</p>
                     @endif
-                    <div class="px-3 pb-3">
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-3 pb-3">
                         <a href="{{ route('articles.archive.pdf', $current) }}" class="btn-glass btn-sm inline-flex">PDF indir</a>
+                        <nav aria-label="Sayfa başına haber" class="flex items-center gap-1 text-xs text-white/50">
+                            <span class="mr-1">Sayfa başına</span>
+                            @foreach ($perPageOptions as $option)
+                                <a href="{{ route('articles.archive', ['saved' => $current->id, 'per_page' => $option]) }}" @if ($option === $perPage) aria-current="true" @endif
+                                   @class(['rounded-full px-2.5 py-1 transition hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-aurora-cyan', 'bg-white/[0.1] font-semibold text-white' => $option === $perPage])>{{ $option }}</a>
+                            @endforeach
+                        </nav>
                     </div>
                     <ul>
-                        @foreach ($current->articles() as $article)
+                        @foreach ($articles as $article)
                             @include('partials.article-row')
                         @endforeach
                     </ul>
+                    <div class="px-3">{{ $articles->links() }}</div>
                 @endif
             </section>
 

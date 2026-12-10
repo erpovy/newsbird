@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Jobs\FillArchiveSearchDetails;
 use App\Models\ArchiveSearch;
+use App\Models\Article;
 use App\Models\FeedItem;
 use App\Models\User;
 use App\Services\NewsSearch;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 
 class ArchiveSearchController extends Controller
@@ -18,6 +20,11 @@ class ArchiveSearchController extends Controller
      * Saved searches kept per user; older ones are deleted.
      */
     private const MAX_SAVED_SEARCHES = 50;
+
+    /**
+     * Results per page the reader can choose; the first is the default.
+     */
+    private const PER_PAGE_OPTIONS = [50, 100, 200];
 
     /**
      * Search trusted sources for news published between two past dates (plans with archive search only).
@@ -35,9 +42,14 @@ class ArchiveSearchController extends Controller
             $current = $user->archiveSearches()->findOrFail($request->integer('saved'));
         }
 
+        $perPage = in_array($request->integer('per_page'), self::PER_PAGE_OPTIONS, true) ? $request->integer('per_page') : self::PER_PAGE_OPTIONS[0];
+
         return view('articles.archive', [
             'isAllowed' => $isAllowed,
             'current' => $current,
+            'articles' => $current === null ? null : $this->paginate($current, $perPage),
+            'perPage' => $perPage,
+            'perPageOptions' => self::PER_PAGE_OPTIONS,
             'savedSearches' => $isAllowed ? $user->archiveSearches()->latest('updated_at')->limit(20)->get() : collect(),
         ]);
     }
@@ -50,6 +62,21 @@ class ArchiveSearchController extends Controller
         $request->user()->archiveSearches()->findOrFail($archiveSearch)->delete();
 
         return to_route('articles.archive')->with('status', 'Kayıtlı arama silindi.');
+    }
+
+    /**
+     * One page of the saved results; page links reopen the saved search instead of running it again.
+     *
+     * @return LengthAwarePaginator<int, Article>
+     */
+    private function paginate(ArchiveSearch $search, int $perPage): LengthAwarePaginator
+    {
+        $page = LengthAwarePaginator::resolveCurrentPage();
+
+        return new LengthAwarePaginator($search->articles()->forPage($page, $perPage)->values(), count($search->results), $perPage, $page, [
+            'path' => route('articles.archive'),
+            'query' => ['saved' => $search->id, 'per_page' => $perPage],
+        ]);
     }
 
     private function runAndSave(Request $request, User $user, NewsSearch $search): ArchiveSearch

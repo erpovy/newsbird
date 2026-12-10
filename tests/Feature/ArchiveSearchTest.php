@@ -93,6 +93,31 @@ class ArchiveSearchTest extends TestCase
         $this->assertFalse(ArchiveSearch::sole()->is_truncated);
     }
 
+    public function test_saved_results_are_paged_with_a_chosen_page_size(): void
+    {
+        $user = $this->userOnPlan(true);
+        $results = array_map(fn (int $i): array => ['title' => "Haber {$i}.", 'url' => "https://www.aa.com.tr/{$i}", 'source_name' => 'AA',
+            'published_at' => CarbonImmutable::parse('2024-01-31 12:00')->subMinutes($i)->toIso8601String()], range(1, 120));
+        $saved = ArchiveSearch::factory()->for($user)->create(['results' => $results]);
+
+        $this->actingAs($user)->get(route('articles.archive', ['saved' => $saved->id]))
+            ->assertOk()
+            ->assertSee('Haber 50.')
+            ->assertDontSee('Haber 51.')
+            ->assertSee(route('articles.archive', ['saved' => $saved->id, 'per_page' => 50, 'page' => 2]));
+
+        $this->actingAs($user)->get(route('articles.archive', ['saved' => $saved->id, 'per_page' => 100, 'page' => 2]))
+            ->assertOk()
+            ->assertSee('Haber 101.')
+            ->assertSee('Haber 120.')
+            ->assertDontSee('Haber 100.');
+
+        $this->actingAs($user)->get(route('articles.archive', ['saved' => $saved->id, 'per_page' => 7]))
+            ->assertOk()
+            ->assertSee('Haber 50.')
+            ->assertDontSee('Haber 51.');
+    }
+
     public function test_archive_search_adds_bing_news_results_from_trusted_sources(): void
     {
         $this->ingest([]);

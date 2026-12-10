@@ -28,17 +28,17 @@
     @if ($search->articles()->isEmpty())
         <p>Bu aralıkta haber bulunamadı.</p>
     @else
-        <table>
-            @foreach ($search->articles() as $article)
-                <tr>
-                    <td class="date">{{ $article->published_at->format('d.m.Y H:i') }}</td>
-                    <td>
-                        <a href="{{ $article->url }}">{{ $article->title }}</a><br>
-                        <span class="source">{{ $article->source_name }}</span>
-                    </td>
-                </tr>
-            @endforeach
-        </table>
+        {{-- DomPDF lays out one long table in quadratic time; 50-row tables keep a 2,000-row search fast and small. --}}
+        @foreach ($search->articles()->chunk(50) as $articles)
+            <table>
+                @foreach ($articles as $article)
+                    <tr>
+                        <td class="date">{{ $article->published_at->format('d.m.Y H:i') }}</td>
+                        <td><a href="{{ $article->url }}">{{ $article->title }}</a> <span class="source">· {{ $article->source_name }}</span></td>
+                    </tr>
+                @endforeach
+            </table>
+        @endforeach
     @endif
 </body>
 </html>
