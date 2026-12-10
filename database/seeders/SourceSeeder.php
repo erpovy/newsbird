@@ -57,5 +57,11 @@ class SourceSeeder extends Seeder
                 'crawl_sitemaps' => ! in_array($source['domain'], $migration::NOT_CRAWLED, true),
             ]);
         }
+
+        $governmentSites = require database_path('migrations/2026_12_10_170000_add_government_listing_sources.php');
+
+        foreach ($governmentSites::SOURCES as $source) {
+            Source::updateOrCreate(['domain' => $source['domain']], [...$source, 'feed_url' => null, 'crawl_sitemaps' => false]);
+        }
     }
 }

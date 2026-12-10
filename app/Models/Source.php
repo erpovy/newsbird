@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
-#[Fillable(['name', 'domain', 'feed_url', 'sitemap_url', 'crawl_sitemaps', 'is_active'])]
+#[Fillable(['name', 'domain', 'feed_url', 'sitemap_url', 'listing_url', 'listing_pattern', 'crawl_sitemaps', 'is_active'])]
 class Source extends Model
 {
     /** @use HasFactory<SourceFactory> */
