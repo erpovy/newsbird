@@ -61,9 +61,13 @@ class SitemapArchive
 
     /**
      * Sitemaps of things that are not articles (photos, listings, people, utility pages). Video pages are kept: TV news sites publish much of their news as video.
+     * The second half holds reference pages news sites list too: stock quotes, funds, prayer times, hadiths, fixtures,
+     * horoscopes, dictionaries, calculators, lottery results, site navigation.
      */
     private const SKIPPED_SITEMAPS = '/gallery|galeri|image|photo|foto|podcast|categor|kategori|tag|etiket|author|yazar|writer|person|topic|static|pages|schedule|programme|eczane|lettered|external|ai-translated|liveblog'
-        .'|weather|hava-?durumu|namaz|imsakiye|ezan|postal|posta-?kodu|calorie|kalori|proverb|atasoz|iett|eshot|earthquake|kacpara|altin|doviz|whatitmeans|templates/i';
+        .'|weather|hava-?durumu|namaz|imsakiye|ezan|postal|posta-?kodu|calorie|kalori|proverb|atasoz|iett|eshot|earthquake|kacpara|altin|doviz|whatitmeans|templates'
+        .'|economy|funds|piyasa|hadith|fatwa|dream-interpretation|\/dua\b|prayer|fixture|standing|tournament|-stat\b|\/team\b|-card\b|\/reel\b'
+        .'|astroloji|sozluk|bilmece|hesaplama|notecalculation|sans-oyunlari|deprem|livebroadcast|citylist|navigation|programs/i';
 
     /**
      * Crawl up to $maxFiles due sitemap files. Returns how many files were read and articles found.
@@ -231,7 +235,7 @@ class SitemapArchive
             $period = self::period($sitemap['url']);
 
             if (! Str::startsWith($sitemap['url'], ['http://', 'https://'])
-                || preg_match(self::SKIPPED_SITEMAPS, $sitemap['url'])
+                || self::skipsSitemap($sitemap['url'])
                 || ($period !== null && $period->lessThan($since))) {
                 continue;
             }
@@ -460,6 +464,14 @@ class SitemapArchive
         $title = $title !== null ? trim(html_entity_decode(strip_tags($title), ENT_QUOTES | ENT_HTML5)) : '';
 
         return $title !== '' ? $title : null;
+    }
+
+    /**
+     * Whether a sitemap lists pages that are not news (photos, listings, stock quotes, prayer times...), so it is not crawled.
+     */
+    public static function skipsSitemap(string $url): bool
+    {
+        return preg_match(self::SKIPPED_SITEMAPS, $url) === 1;
     }
 
     /**

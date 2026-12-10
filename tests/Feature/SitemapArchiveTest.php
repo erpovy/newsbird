@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\ArchiveSearch;
+use App\Models\Article;
 use App\Models\FeedItem;
 use App\Models\Plan;
 use App\Models\SitemapFile;
@@ -383,6 +384,102 @@ class SitemapArchiveTest extends TestCase
             'long id is not a month' => ['https://www.ntv.com.tr/story-sitemap/201612345', null],
             'undated' => ['https://www.bloomberght.com/sitemap_news_0.xml', null],
         ];
+    }
+
+    #[DataProvider('sitemapFileCases')]
+    public function test_sitemaps_of_pages_that_are_not_news_are_skipped(string $url, bool $skipped): void
+    {
+        $this->assertSame($skipped, SitemapArchive::skipsSitemap($url));
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function sitemapFileCases(): array
+    {
+        $skipped = [
+            'stock and market pages' => 'https://www.yenisafak.com/sitemap/economy',
+            'investment funds' => 'https://www.yenisafak.com/sitemap/funds',
+            'hadith' => 'https://www.yenisafak.com/sitemap/hadith',
+            'fatwa' => 'https://www.yenisafak.com/sitemap/fatwa',
+            'dream meanings' => 'https://www.yenisafak.com/sitemap/dream-interpretation',
+            'prayers' => 'https://www.yenisafak.com/sitemap/dua',
+            'prayer times' => 'https://www.yenisafak.com/sitemap/prayer',
+            'fixtures' => 'https://www.yenisafak.com/sitemap/fixture',
+            'standings' => 'https://www.yenisafak.com/sitemap/standing',
+            'tournaments' => 'https://www.yenisafak.com/sitemap/tournament',
+            'goal stats' => 'https://www.yenisafak.com/sitemap/goal-stat',
+            'assist stats' => 'https://www.yenisafak.com/sitemap/assist-stat',
+            'teams' => 'https://www.yenisafak.com/sitemap/team',
+            'red cards' => 'https://www.yenisafak.com/sitemap/red-card',
+            'reels' => 'https://www.yenisafak.com/sitemap/reel',
+            'horoscopes' => 'https://www.sabah.com.tr/sitemap/astroloji.xml',
+            'dictionary' => 'https://www.sabah.com.tr/sitemap/sozluk.xml',
+            'riddles' => 'https://www.sabah.com.tr/sitemap/bilmeceler.xml',
+            'calculators' => 'https://www.sabah.com.tr/sitemap/hesaplamalar.xml',
+            'grade calculators' => 'https://www.sabah.com.tr/sitemap/notecalculation.xml',
+            'lottery results' => 'https://www.sabah.com.tr/sitemap/sans-oyunlari-sonuclari.xml',
+            'earthquake list' => 'https://www.sabah.com.tr/sitemap/sondepremler.xml',
+            'live stream' => 'https://www.sabah.com.tr/sitemap/livebroadcast.xml',
+            'market data' => 'https://www.haberturk.com/ekonomi/sitemap_piyasa.xml',
+            'city list' => 'https://www.haberturk.com/sitemap_yerelhabercitylist.xml',
+            'market quotes' => 'https://www.bloomberght.com/sitemap_piyasa.xml',
+            'navigation' => 'https://www.dw.com/tr/navigation-sitemap.xml',
+            'tv programmes' => 'https://www.trthaber.com/sitemaps/programs-2026-12.xml',
+        ];
+        $kept = [
+            'news' => 'https://www.yenisafak.com/sitemap/news-sitemap',
+            'standard articles' => 'https://www.yenisafak.com/sitemap/standard',
+            'columns' => 'https://www.yenisafak.com/sitemap/column',
+            'video news' => 'https://www.yenisafak.com/sitemap/video',
+            'monthly posts' => 'https://www.sabah.com.tr/sitemaparchives/post/2026-10-1.xml',
+            'posts' => 'https://www.haberturk.com/sitemap_posts_12.xml',
+            'articles' => 'https://www.dw.com/tr/article-sitemap.xml',
+            'trt news' => 'https://www.trthaber.com/sitemaps/news-2026-12.xml',
+            'bloomberg news' => 'https://www.bloomberght.com/sitemap_news_0.xml',
+            'posts by month' => 'https://www.sozcu.com.tr/feeds/sitemapposts?year=2026&month=12',
+        ];
+
+        return [
+            ...array_map(fn (string $url): array => [$url, true], $skipped),
+            ...array_map(fn (string $url): array => [$url, false], array_combine(array_map(fn (string $name): string => "keeps {$name}", array_keys($kept)), $kept)),
+        ];
+    }
+
+    public function test_migration_drops_pages_that_are_not_news_and_their_sitemaps(): void
+    {
+        $yenisafak = Source::factory()->create(['name' => 'Yeni Şafak', 'domain' => 'yenisafak.com']);
+        $sabah = Source::factory()->create(['name' => 'Sabah', 'domain' => 'sabah.com.tr']);
+        $dw = Source::factory()->create(['name' => 'DW', 'domain' => 'dw.com']);
+        $item = fn (Source $source, string $url): FeedItem => FeedItem::create([
+            'source_id' => $source->id, 'url' => $url, 'url_hash' => sha1($url), 'title' => 'Sayfa', 'search_text' => ' sayfa ', 'published_at' => now(),
+        ]);
+        $stock = $item($yenisafak, 'https://www.yenisafak.com/ekonomi/hisse/ahlatci-dogalgaz');
+        $standings = $item($yenisafak, 'https://www.yenisafak.com/spor/futbol/sampiyonlar-ligi/puan-durumu');
+        $calculator = $item($sabah, 'https://www.sabah.com.tr/ortaokul-8-sinif-takdir-tesekkur-hesaplama');
+        $section = $item($dw, 'https://www.dw.com/tr/g%C3%BCndem');
+        $news = $item($yenisafak, 'https://www.yenisafak.com/ekonomi/altin-fiyatlari-yukseldi-4881790');
+        $dwNews = $item($dw, 'https://www.dw.com/tr/secim-sonuclari/a-80181626');
+        $sabahNews = $item($sabah, 'https://www.sabah.com.tr/yasam/sans-topu-sonuclari-9-aralik-2026-7718854');
+        $file = fn (Source $source, string $url): SitemapFile => SitemapFile::forceCreate(['source_id' => $source->id, 'url' => $url, 'url_hash' => sha1($url), 'depth' => 1]);
+        $stockFile = $file($yenisafak, 'https://www.yenisafak.com/sitemap/economy');
+        $newsFile = $file($yenisafak, 'https://www.yenisafak.com/sitemap/news-sitemap');
+        $trackerStock = Article::factory()->create(['url' => $stock->url, 'url_hash' => sha1($stock->url)]);
+        $trackerNews = Article::factory()->create(['url' => $news->url, 'url_hash' => sha1($news->url)]);
+        $saved = ArchiveSearch::factory()->create(['results' => [
+            ['title' => 'Hisse', 'url' => $stock->url, 'source_name' => 'Yeni Şafak', 'published_at' => now()->toIso8601String()],
+            ['title' => 'Altın', 'url' => $news->url, 'source_name' => 'Yeni Şafak', 'published_at' => now()->toIso8601String()],
+        ]]);
+
+        (require database_path('migrations/2026_12_10_150000_drop_non_news_pages_from_the_index.php'))->up();
+
+        foreach ([$stock, $standings, $calculator, $section, $stockFile, $trackerStock] as $dropped) {
+            $this->assertModelMissing($dropped);
+        }
+        foreach ([$news, $dwNews, $sabahNews, $newsFile, $trackerNews] as $kept) {
+            $this->assertModelExists($kept);
+        }
+        $this->assertSame([$news->url], array_column($saved->fresh()->results, 'url'));
     }
 
     #[DataProvider('periodCases')]
