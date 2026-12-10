@@ -173,11 +173,12 @@ class SitemapArchive
             $title = $title !== null ? self::cleanTitle($title, $item->source) : null;
             $publishedAt = self::pagePublishedAt($html);
 
+            // A page without a date leaves the estimate as it was; it is not read again either way.
             $item->forceFill(array_filter([
                 'title' => $title !== null ? Str::limit($title, 490) : null,
                 'search_text' => $title !== null ? NewsSearch::indexText($title.' '.self::slugWords($item->url)) : null,
                 'published_at' => $publishedAt,
-            ]) + ['needs_details' => false, 'date_is_estimate' => false])->save();
+            ]) + ['needs_details' => false, 'date_is_estimate' => $publishedAt === null && $item->date_is_estimate])->save();
         }
     }
 

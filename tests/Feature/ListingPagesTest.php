@@ -25,7 +25,7 @@ class ListingPagesTest extends TestCase
         <a href="/haberler/410/167280/kabine-toplandi"><span class="t">Kabine toplandı, kararlar açıklandı 8 Aralık 2026</span><p>Uzun özet metni burada yer alıyor ve başlık değil.</p></a>
         <a href="/haberler/410/167270/aile-haberi"><span>08.12.2026</span> <span>Bakan Göktaş il müdürleriyle görüştü</span></a>
         <a href="/haberler/410/167260/irak-ziyareti">Bakanımızın Irak'ı Ziyareti, 7-8 Aralık 2026</a>
-        <a href="/haberler/410/167250/yonetmelik">–– Basın İlân Kurumu Yönetmeliğinde Değişiklik</a>
+        <p>07.12.2026 <a href="/haberler/410/167250/yonetmelik">–– Basın İlân Kurumu Yönetmeliğinde Değişiklik</a></p>
         <a href="http://.">Bozuk bir bağlantı da sayfada duruyor</a>
         <a href="https://baska-site.com/haberler/410/1/disari">Başka sitenin haberi burada yer alıyor</a>
         </body></html>
@@ -53,22 +53,70 @@ class ListingPagesTest extends TestCase
         $this->assertNotNull($source->fresh()->feed_ok_at);
     }
 
-    public function test_first_reading_marks_dates_as_estimates_and_later_links_as_new(): void
+    public function test_links_take_the_date_the_list_shows_next_to_them(): void
     {
         $this->source();
+        $this->travelTo(now()->setDate(2026, 12, 10)->setTime(15, 30));
+        Http::fake(['www.ornek.gov.tr/*' => Http::response(self::LISTING)]);
+
+        app(ListingPages::class)->ingest();
+
+        $dates = FeedItem::orderBy('url')->get()->mapWithKeys(fn (FeedItem $item): array => [basename($item->url) => $item->published_at->format('d.m.Y H:i')])->all();
+        $this->assertSame([
+            'yonetmelik' => '07.12.2026 00:00',
+            'irak-ziyareti' => '08.12.2026 00:00',
+            'aile-haberi' => '08.12.2026 00:00',
+            'kabine-toplandi' => '08.12.2026 00:00',
+            'savunma-kapasitesi' => '09.12.2026 00:00',
+            'erdogan-cenaze-torenine-katildi' => '09.12.2026 00:00',
+        ], $dates);
+        $this->assertSame(0, FeedItem::where('date_is_estimate', true)->count());
+    }
+
+    public function test_a_list_with_dates_skips_its_undated_links_as_menu_links(): void
+    {
+        $this->source();
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<ul><li><a href="/haberler/410/1/haber">Bakan kongrede konuştu, 9 Aralık 2026</a></li></ul>'
+            .'<nav><a href="/haberler/410/2/genelge">Hastane Yatak Sayısı ve Tanımlar Genelgesi (2008/65)</a></nav>')]);
+
+        $this->assertSame(1, app(ListingPages::class)->ingest());
+
+        $this->assertSame('Bakan kongrede konuştu', FeedItem::sole()->title);
+    }
+
+    public function test_undated_links_of_a_first_reading_wait_for_the_date_on_their_page(): void
+    {
+        $this->source();
+        $listing = '<a href="/haberler/410/1/eski">İletişim Başkanı programın açılışında konuştu</a>';
         Http::fake(['www.ornek.gov.tr/*' => Http::sequence()
-            ->push(self::LISTING)
-            ->push(str_replace('<body>', '<body><a href="/haberler/410/167300/yeni-haber">Yeni bir haber bugün yayımlandı</a>', self::LISTING))]);
+            ->push($listing)
+            ->push($listing.'<a href="/haberler/410/2/yeni">Yeni bir haber bugün yayımlandı</a>')]);
         $this->travelTo(now()->subHour());
         app(ListingPages::class)->ingest();
         $this->travelBack();
 
         $this->assertSame(1, app(ListingPages::class)->ingest());
 
-        $this->assertSame(6, FeedItem::where('date_is_estimate', true)->count());
-        $new = FeedItem::where('url', 'like', '%yeni-haber')->sole();
+        $old = FeedItem::where('url', 'like', '%eski')->sole();
+        $this->assertTrue($old->date_is_estimate);
+        $this->assertTrue($old->needs_details);
+        $new = FeedItem::where('url', 'like', '%yeni')->sole();
         $this->assertFalse($new->date_is_estimate);
+        $this->assertFalse($new->needs_details);
         $this->assertTrue($new->published_at->greaterThan(now()->subMinute()));
+    }
+
+    public function test_migration_drops_list_page_links_so_the_lists_are_read_again(): void
+    {
+        $listed = $this->source();
+        $feed = Source::factory()->create(['domain' => 'aa.com.tr']);
+        $this->item($listed, 'https://www.ornek.gov.tr/haberler/410/1/genelge', isEstimate: true);
+        $this->item($listed, 'https://www.ornek.gov.tr/haberler/410/2/yeni', isEstimate: false);
+        $kept = $this->item($feed, 'https://www.aa.com.tr/gundem/haber/1', isEstimate: true);
+
+        (require database_path('migrations/2026_12_10_190000_reread_first_listing_page_readings.php'))->up();
+
+        $this->assertSame([$kept->id], FeedItem::pluck('id')->all());
     }
 
     public function test_reads_pages_sent_in_the_turkish_windows_charset(): void
@@ -141,6 +189,14 @@ class ListingPagesTest extends TestCase
             'foreign affairs' => ['mfa.gov.tr', 'https://www.mfa.gov.tr/sayin-bakanimizin-irak-i-ziyareti--7-8-aralik-2026-bagdat.tr.mfa', 'https://www.mfa.gov.tr/bakanlik-genel.tr.mfa'],
             'official gazette' => ['resmigazete.gov.tr', 'https://www.resmigazete.gov.tr/eskiler/2026/12/20261210-1.htm', 'https://www.resmigazete.gov.tr/eskiler/2026/12/20261210-2.pdf'],
         ];
+    }
+
+    private function item(Source $source, string $url, bool $isEstimate): FeedItem
+    {
+        return FeedItem::create([
+            'source_id' => $source->id, 'title' => 'Bir haber başlığı', 'url' => $url, 'url_hash' => sha1($url),
+            'search_text' => ' bir haber ', 'published_at' => now(), 'needs_details' => false, 'date_is_estimate' => $isEstimate,
+        ]);
     }
 
     private function source(): Source

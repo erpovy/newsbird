@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\FeedItem;
 use App\Models\Source;
+use Carbon\CarbonImmutable;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
@@ -20,7 +21,7 @@ use ValueError;
 
 /**
  * Reads the news list page of sources without a feed or news sitemap (government sites) and indexes its article links.
- * The page gives each link's title; the date is when the link was first seen, read every ten minutes.
+ * The page gives each link's title and usually its day; a link the list does not date gets the time it was first seen.
  */
 class ListingPages
 {
@@ -37,6 +38,13 @@ class ListingPages
      * Article pages read per source and run for the full title of a link the list page cuts short ("…").
      */
     private const TITLE_PAGES_PER_RUN = 40;
+
+    /**
+     * How many elements above a link may hold its date, as long as they hold no other link.
+     */
+    private const DATE_LEVELS = 2;
+
+    private const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
     private const DATE = '(?:\d{1,2}[.\/]\d{1,2}[.\/]\d{4}|\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+\d{4})';
 
@@ -86,9 +94,9 @@ class ListingPages
     }
 
     /**
-     * Article links of a list page with their titles, in page order.
+     * Article links of a list page with their titles and listed days, in page order.
      *
-     * @return array<string, string> url => title
+     * @return array<string, array{title: string, date: ?CarbonImmutable}>
      */
     public static function articleLinks(string $html, string $pageUrl, string $pattern): array
     {
@@ -101,7 +109,8 @@ class ListingPages
 
         $xpath = new DOMXPath($document);
         $base = new Uri($pageUrl);
-        $links = [];
+        $titles = [];
+        $dates = [];
 
         foreach ($document->getElementsByTagName('a') as $anchor) {
             $href = trim($anchor->getAttribute('href'));
@@ -121,11 +130,71 @@ class ListingPages
                 continue;
             }
 
-            // The same article is often linked twice (picture and headline); the first link with a title wins.
-            $links[$url] ??= self::linkTitle($anchor, $xpath);
+            // The same article is often linked twice (picture and headline); the first link with a title (or date) wins.
+            $titles[$url] ??= self::linkTitle($anchor, $xpath);
+            $dates[$url] ??= self::linkDate($anchor);
         }
 
-        return array_filter($links, fn (?string $title): bool => $title !== null);
+        $links = [];
+
+        foreach (array_filter($titles) as $url => $title) {
+            $links[$url] = ['title' => $title, 'date' => $dates[$url]];
+        }
+
+        // On a list that dates its news, the undated links are menus (Sağlık links hundreds of circulars from its menu).
+        if (array_filter($dates) !== []) {
+            $links = array_filter($links, fn (array $link): bool => $link['date'] !== null);
+        }
+
+        return $links;
+    }
+
+    /**
+     * The date the list shows in the link or in the element around it that holds no other link.
+     */
+    private static function linkDate(DOMElement $anchor): ?CarbonImmutable
+    {
+        $node = $anchor;
+
+        for ($level = 0; $level <= self::DATE_LEVELS; $level++) {
+            if (preg_match('/'.self::DATE.'/u', html_entity_decode($node->textContent, ENT_QUOTES | ENT_HTML5), $match) === 1) {
+                return self::parseDate($match[0]);
+            }
+
+            $node = $node->parentNode;
+
+            if (! $node instanceof DOMElement || self::linkCount($node) > 1) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private static function linkCount(DOMElement $element): int
+    {
+        $hrefs = [];
+
+        foreach ($element->getElementsByTagName('a') as $anchor) {
+            $hrefs[trim($anchor->getAttribute('href'))] = true;
+        }
+
+        return count($hrefs);
+    }
+
+    /**
+     * "08.12.2026", "8/12/2026" or "8 Aralık 2026" as the start of that day; null when it is no real date.
+     */
+    private static function parseDate(string $text): ?CarbonImmutable
+    {
+        $text = str_replace(self::MONTHS, array_map(fn (int $month): string => ".{$month}.", range(1, 12)), $text);
+        $parts = preg_split('/[\s.\/]+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        if (count($parts) !== 3 || ! checkdate((int) $parts[1], (int) $parts[0], (int) $parts[2])) {
+            return null;
+        }
+
+        return CarbonImmutable::create((int) $parts[2], (int) $parts[1], (int) $parts[0]);
     }
 
     /**
@@ -156,13 +225,13 @@ class ListingPages
     /**
      * Titles the list page cuts short get the full title from the article page: its h1 or title tag, whichever starts like it.
      *
-     * @param  array<string, string>  $links
-     * @return array<string, string>
+     * @param  array<string, array{title: string, date: ?CarbonImmutable}>  $links
+     * @return array<string, array{title: string, date: ?CarbonImmutable}>
      */
     private function withFullTitles(array $links): array
     {
         // shortcut: past TITLE_PAGES_PER_RUN a link keeps its cut title; read the rest in a queued job if a site lists more.
-        $cut = array_slice(array_filter($links, fn (string $title): bool => preg_match('/(?:…|\.\.)$/u', $title) === 1), 0, self::TITLE_PAGES_PER_RUN, true);
+        $cut = array_slice(array_filter($links, fn (array $link): bool => preg_match('/(?:…|\.\.)$/u', $link['title']) === 1), 0, self::TITLE_PAGES_PER_RUN, true);
 
         if ($cut === []) {
             return $links;
@@ -178,7 +247,7 @@ class ListingPages
             $response = $responses[$index] ?? null;
 
             if ($response instanceof Response && $response->successful()) {
-                $links[$url] = self::fullTitle(self::utf8Body($response), $cut[$url]) ?? $cut[$url];
+                $links[$url]['title'] = self::fullTitle(self::utf8Body($response), $cut[$url]['title']) ?? $cut[$url]['title'];
             }
         }
 
@@ -225,9 +294,10 @@ class ListingPages
     }
 
     /**
-     * A source's first reading finds links of past days; their date is only an estimate, so trackers skip them.
+     * A link the list dates before today keeps that day; others count as published now. On a source's first reading
+     * an undated link may be days old, so its date stays an estimate (trackers skip it) until its page is read.
      *
-     * @param  array<string, string>  $links
+     * @param  array<string, array{title: string, date: ?CarbonImmutable}>  $links
      * @return list<array<string, mixed>>
      */
     private function rows(array $links, Source $source): array
@@ -235,17 +305,18 @@ class ListingPages
         $isFirstReading = ! FeedItem::where('source_id', $source->id)->exists();
         $rows = [];
 
-        foreach ($links as $url => $title) {
+        foreach ($links as $url => ['title' => $title, 'date' => $date]) {
             $title = Str::limit(SitemapArchive::cleanTitle($title, $source), 490);
+            $isEstimate = $isFirstReading && $date === null;
             $rows[] = [
                 'source_id' => $source->id,
                 'title' => $title,
                 'url' => $url,
                 'url_hash' => sha1($url),
                 'search_text' => NewsSearch::indexText($title),
-                'published_at' => now(),
-                'needs_details' => false,
-                'date_is_estimate' => $isFirstReading,
+                'published_at' => $date !== null && $date->isBefore(today()) ? $date : now(),
+                'needs_details' => $isEstimate,
+                'date_is_estimate' => $isEstimate,
                 'created_at' => now(),
             ];
         }

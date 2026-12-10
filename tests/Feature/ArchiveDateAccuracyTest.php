@@ -82,8 +82,11 @@ class ArchiveDateAccuracyTest extends TestCase
         Http::fake(['www.sabah.com.tr/*' => Http::response('<html><head><title>Gülşah</title></head></html>')]);
 
         $this->artisan('archive:fill-dates')->assertSuccessful();
+        $this->artisan('archive:fill-dates')->assertSuccessful();
 
-        $this->assertFalse($estimated->fresh()->date_is_estimate);
+        Http::assertSentCount(1);
+        $this->assertTrue($estimated->fresh()->date_is_estimate);
+        $this->assertFalse($estimated->fresh()->needs_details);
         $this->assertSame('2026-10-31', $estimated->fresh()->published_at->toDateString());
     }
 
