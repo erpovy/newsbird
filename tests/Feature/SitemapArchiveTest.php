@@ -236,6 +236,11 @@ class SitemapArchiveTest extends TestCase
             'breaking news list prefix' => ['Son dakika haberler | Bakan açıkladı', 'Bakan açıkladı'],
             'breaking news words in the title kept' => ['Son dakika golüyle kazandı', 'Son dakika golüyle kazandı'],
             'watch video label' => ['Bakan konuştu - VİDEO İZLE', 'Bakan konuştu'],
+            'breaking news word prefix' => ['SON DAKİKA HABER | Bedir Mutabakatı imzalandı', 'Bedir Mutabakatı imzalandı'],
+            'breaking news dots' => ['Son dakika... Fon soruşturması', 'Fon soruşturması'],
+            'breaking news ellipsis' => ['SON DAKİKA… Beraat kararı', 'Beraat kararı'],
+            'capital I as a bar' => ['SON DAKİKA I İstanbul zirvesi', 'İstanbul zirvesi'],
+            'line breaks before the site name' => ["Türkiye hiç uyumaz!\nHepsi aynı gün oldu. | Sözcü", 'Türkiye hiç uyumaz! Hepsi aynı gün oldu.'],
         ];
     }
 
@@ -281,6 +286,24 @@ class SitemapArchiveTest extends TestCase
         $this->assertSame('Bakan konuştu', $item->fresh()->title);
         $this->assertSame('Son dakika golüyle kazandı', $kept->fresh()->title);
         $this->assertSame(['Faiz kararı'], array_column($saved->fresh()->results, 'title'));
+    }
+
+    public function test_migration_cleans_prefix_forms_missed_by_the_first_clean_up(): void
+    {
+        $source = Source::factory()->create(['name' => 'Sabah', 'domain' => 'sabah.com.tr']);
+        $item = FeedItem::create([
+            'source_id' => $source->id, 'url' => 'https://www.sabah.com.tr/a', 'url_hash' => sha1('https://www.sabah.com.tr/a'),
+            'title' => 'SON DAKİKA… Beraat kararı', 'search_text' => ' beraat ', 'published_at' => now(),
+        ]);
+        $multiLine = FeedItem::create([
+            'source_id' => $source->id, 'url' => 'https://www.sabah.com.tr/b', 'url_hash' => sha1('https://www.sabah.com.tr/b'),
+            'title' => "Türkiye hiç uyumaz!\nHepsi aynı gün oldu. | Sabah", 'search_text' => ' turkiye ', 'published_at' => now(),
+        ]);
+
+        (require database_path('migrations/2026_12_10_140000_clean_remaining_breaking_news_prefixes.php'))->up();
+
+        $this->assertSame('Beraat kararı', $item->fresh()->title);
+        $this->assertSame('Türkiye hiç uyumaz! Hepsi aynı gün oldu.', $multiLine->fresh()->title);
     }
 
     public function test_migration_drops_items_whose_date_an_update_overwrote_and_queues_their_sitemaps_again(): void

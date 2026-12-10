@@ -49,10 +49,10 @@ class SitemapArchive
     private const SECTION_LABEL_MAX_WORDS = 4;
 
     /**
-     * "SON DAKİKA |", "Son dakika haberi:", "Son dakika haberler |": a label, not part of the headline.
-     * Only with a separator after it, so "Son dakika golüyle kazandı" keeps its words.
+     * "SON DAKİKA |", "Son dakika haberi:", "Son dakika...", "SON DAKİKA…": a label, not part of the headline.
+     * Only with a separator after it, so "Son dakika golüyle kazandı" keeps its words. Sabah uses a capital I as the bar.
      */
-    private const BREAKING_NEWS_PREFIX = '/^\s*son\s+dak[iİıI]ka(?:\s+haber(?:[iİ]|ler[iİ]?))?\s*[|:!\-–—]+\s*/iu';
+    private const BREAKING_NEWS_PREFIX = '/^\s*son\s+dak[iİıI]ka(?:\s+haber(?:[iİ]|ler[iİ]?)?)?(?:\s*[|:!.…\-–—]+|\s+I(?=\s))\s*/iu';
 
     /**
      * Words that decorate a site name in page titles ("Sözcü Gazetesi", "Ekonomim.com", "Son Dakika Haberleri").
@@ -468,6 +468,8 @@ class SitemapArchive
      */
     public static function cleanTitle(string $title, Source $source): string
     {
+        // Some feeds put line breaks inside a title; one line also lets the site name at the end be found.
+        $title = trim((string) preg_replace('/\s+/u', ' ', $title));
         $withoutPrefix = trim((string) preg_replace(self::BREAKING_NEWS_PREFIX, '', $title));
 
         return self::withoutSiteName($withoutPrefix !== '' ? $withoutPrefix : $title, $source);
