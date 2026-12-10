@@ -123,6 +123,34 @@ class RunTrackerTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    public function test_migration_points_google_news_links_to_the_article(): void
+    {
+        $source = Source::factory()->create(['name' => 'Anadolu Ajansı', 'domain' => 'aa.com.tr']);
+        $real = 'https://www.aa.com.tr/tr/ekonomi/gumruk-denetimlerinde-yapay-zeka-ve-buyuk-veri-donemi-basliyor-/4147378';
+        FeedItem::create([
+            'source_id' => $source->id, 'url' => $real, 'url_hash' => sha1($real), 'title' => 'Gümrük denetimlerinde yapay zeka ve büyük veri dönemi başlıyor',
+            'search_text' => ' gumruk ', 'published_at' => now(),
+        ]);
+        $google = fn (string $id): string => "https://news.google.com/rss/articles/{$id}?oc=5";
+        $tracker = Tracker::factory()->create();
+        $other = Tracker::factory()->create();
+        $article = fn (Tracker $tracker, string $url, string $title) => $tracker->articles()->create([
+            'title' => $title, 'url' => $url, 'url_hash' => sha1($url), 'source_name' => 'Anadolu Ajansı', 'published_at' => now(),
+        ]);
+        $linked = $article($tracker, $google('CBMi1'), 'Gümrük denetimlerinde yapay zeka ve büyük veri dönemi başlıyor');
+        $unknown = $article($tracker, $google('CBMi2'), 'İndekste olmayan haber');
+        $article($other, $real, 'Gümrük denetimlerinde yapay zeka ve büyük veri dönemi başlıyor');
+        $duplicate = $article($other, $google('CBMi3'), 'Gümrük denetimlerinde yapay zeka ve büyük veri dönemi başlıyor');
+
+        (require database_path('migrations/2026_12_10_160000_point_google_news_links_to_articles.php'))->up();
+
+        $this->assertSame($real, $linked->fresh()->url);
+        $this->assertSame(sha1($real), $linked->fresh()->url_hash);
+        $this->assertSame($google('CBMi2'), $unknown->fresh()->url);
+        $this->assertModelMissing($duplicate);
+        $this->assertSame([$real], $other->articles()->pluck('url')->all());
+    }
+
     public function test_notification_mail_lists_article_links(): void
     {
         $tracker = Tracker::factory()->create(['query' => 'faiz']);
