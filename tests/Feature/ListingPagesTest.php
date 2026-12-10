@@ -73,6 +73,19 @@ class ListingPagesTest extends TestCase
         $this->assertSame(0, FeedItem::where('date_is_estimate', true)->count());
     }
 
+    public function test_reads_a_date_written_with_spaces_next_to_the_headline(): void
+    {
+        $this->source();
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<article><a href="/haberler/410/1/mesaj"><img src="x.jpg"></a>'
+            .'<div class="entry__header"><h2><a href="/haberler/410/1/mesaj">İnsan Hakları Günü mesajı yayımlandı</a></h2>'
+            .'<ul><li>İletişim Başkanlığı</li><li class="entry__meta-date"> 08 12 2026 </li></ul></div></article>')]);
+
+        app(ListingPages::class)->ingest();
+
+        $this->assertSame('2026-12-08', FeedItem::sole()->published_at->toDateString());
+        $this->assertFalse(FeedItem::sole()->date_is_estimate);
+    }
+
     public function test_a_list_with_dates_skips_its_undated_links_as_menu_links(): void
     {
         $this->source();

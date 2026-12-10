@@ -46,7 +46,7 @@ class ListingPages
 
     private const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
-    private const DATE = '(?:\d{1,2}[.\/]\d{1,2}[.\/]\d{4}|\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+\d{4})';
+    private const DATE = '(?:\d{1,2}([.\/ ])\d{1,2}\1\d{4}|\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+\d{4})';
 
     /**
      * Read every active source's list page and store article links not seen before. Returns how many were added.
