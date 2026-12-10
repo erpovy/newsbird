@@ -2,7 +2,7 @@
     <h1 class="text-3xl font-semibold tracking-tight text-white">Güvenilir kaynaklar</h1>
     <p class="mt-2 max-w-2xl text-sm text-white/55">Yalnızca bu listedeki alan adlarından gelen haberler kullanıcılara gösterilir. RSS adresi olan kaynaklar ayrıca doğrudan taranır. Geçmiş haber arşivi, kaynağın sitemap'lerinden doldurulur; sitemap adresi boş bırakılırsa robots.txt'den bulunur.</p>
 
-    @php($failingCount = $sources->filter(fn ($source) => $source->feed_url && ! $source->isFeedHealthy())->count())
+    @php($failingCount = $sources->filter(fn ($source) => ($source->feed_url || $source->listing_url) && ! $source->isFeedHealthy())->count())
     @if ($failingCount > 0)
         <div role="alert" class="glass-strong mt-6 flex items-center gap-3 !rounded-2xl border border-rose-400/30 px-4 py-3 text-sm text-white">
             <span class="grid size-6 shrink-0 place-items-center rounded-full bg-rose-400/20 text-rose-300" aria-hidden="true">!</span>
@@ -45,9 +45,9 @@
                     <tr>
                         <td class="px-4 py-3 font-medium text-white">{{ $source->name }}</td>
                         <td class="px-4 py-3 text-white/70">{{ $source->domain }}</td>
-                        <td class="max-w-56 truncate px-4 py-3 text-xs text-white/50">{{ $source->feed_url ?? '—' }}</td>
+                        <td class="max-w-56 truncate px-4 py-3 text-xs text-white/50">{{ $source->feed_url ?? $source->listing_url ?? '—' }}</td>
                         <td class="px-4 py-3 text-xs">
-                            @if (! $source->feed_url)
+                            @if (! $source->feed_url && ! $source->listing_url)
                                 <span class="text-white/40">—</span>
                             @elseif (! $source->isFeedHealthy())
                                 <span class="font-semibold text-rose-300">{{ $source->feed_failures }} kez başarısız</span>

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\FeedItem;
 use App\Models\Source;
+use App\Models\User;
 use App\Services\ListingPages;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -108,6 +109,8 @@ class ListingPagesTest extends TestCase
         $this->assertSame(0, app(ListingPages::class)->ingest());
 
         $this->assertSame(1, $source->fresh()->feed_failures);
+        $this->actingAs(User::factory()->admin()->create())->get(route('admin.sources.index'))
+            ->assertSee('1 kez başarısız');
     }
 
     #[DataProvider('governmentPages')]
