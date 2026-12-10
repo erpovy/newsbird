@@ -52,12 +52,14 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
     public function handle(NewsSearch $search): void
     {
         $tracker = $this->tracker;
-        $lookbackHours = $tracker->last_run_at === null
+        $isFirstRun = $tracker->last_run_at === null;
+        $lookbackHours = $isFirstRun
             ? self::FIRST_RUN_LOOKBACK_HOURS
             : max(self::MIN_LOOKBACK_HOURS, $tracker->interval_hours->value * 2);
         $since = now()->subHours($lookbackHours);
 
-        $found = $search->search($tracker->query, $since);
+        // The first run also asks Bing, so a new tracker starts with news our feeds and sitemaps miss (DHA, İHA).
+        $found = $search->search($tracker->query, $since, includeBing: $isFirstRun);
 
         $known = $tracker->articles()
             ->whereIn('url_hash', $found->map(fn (array $item): string => sha1($item['url'])))

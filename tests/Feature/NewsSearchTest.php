@@ -37,6 +37,20 @@ class NewsSearchTest extends TestCase
         $this->assertSame($expected, NewsSearch::matches($query, $text));
     }
 
+    public function test_an_open_ended_search_asks_bing_only_when_told_to(): void
+    {
+        Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
+        $link = 'http://www.bing.com/news/apiclick.aspx?url='.rawurlencode('https://www.aa.com.tr/faiz').'&amp;mkt=tr-tr';
+        Http::fake(['www.bing.com/*' => Http::response('<?xml version="1.0"?><rss><channel><item><title>Faiz kararı açıklandı</title>'
+            ."<link>{$link}</link><description>Faiz</description><pubDate>".now()->subHour()->toRfc2822String().'</pubDate></item></channel></rss>')]);
+
+        $this->assertSame([], app(NewsSearch::class)->search('faiz', now()->subDay())->all());
+        $results = app(NewsSearch::class)->search('faiz', now()->subDay(), includeBing: true);
+
+        $this->assertSame(['https://www.aa.com.tr/faiz'], $results->pluck('url')->all());
+        Http::assertSentCount(1);
+    }
+
     public function test_search_returns_matching_feed_articles_within_the_range(): void
     {
         Source::factory()->create(['name' => 'DW', 'domain' => 'dw.com', 'feed_url' => 'https://rss.dw.com/feed']);

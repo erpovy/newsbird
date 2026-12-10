@@ -11,7 +11,7 @@
     @else
         <form method="GET" action="{{ route('articles.archive') }}" class="glass-strong mt-6 flex flex-col gap-3 !rounded-3xl p-3 sm:flex-row" role="search">
             <label for="q" class="sr-only">Aranacak ifade</label>
-            <input id="q" name="q" type="search" value="{{ request('q', $current?->query) }}" placeholder='Örn. merkez bankası faiz veya "Ahmet Yılmaz"' required maxlength="200" class="input !py-2.5" aria-describedby="q-help">
+            <input id="q" name="q" type="search" value="{{ request('q', $current?->query ?? request('prefill')) }}" placeholder='Örn. merkez bankası faiz veya "Ahmet Yılmaz"' required maxlength="200" class="input !py-2.5" aria-describedby="q-help">
             <label for="from" class="sr-only">Başlangıç tarihi</label>
             <input id="from" name="from" type="date" value="{{ request('from', $current?->from_date->toDateString()) }}" max="{{ today()->toDateString() }}" required class="input !py-2.5 sm:max-w-44">
             <label for="to" class="sr-only">Bitiş tarihi</label>

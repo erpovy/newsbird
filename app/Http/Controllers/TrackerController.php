@@ -51,6 +51,7 @@ class TrackerController extends Controller
             'search' => $search,
             'allowedIntervals' => $request->user()->currentPlan()->allowedIntervals(),
             'intervals' => TrackerInterval::cases(),
+            'canSearchArchive' => $request->user()->currentPlan()->allowsArchiveSearch(),
             'articles' => $tracker->articles()
                 ->when($search !== '', fn ($query) => $query->where('title', 'like', "%{$search}%"))
                 ->latest('published_at')

@@ -45,6 +45,18 @@
                 @endif
             </div>
             {{ $articles->links() }}
+
+            <section class="glass mt-6 flex flex-wrap items-center justify-between gap-3 p-5" aria-labelledby="archive-heading">
+                <div>
+                    <h2 id="archive-heading" class="text-sm font-semibold text-white">Belirli bir tarih aralığında haber arıyorsanız</h2>
+                    <p class="mt-1 text-xs text-white/55">Bu görev son 7 günün haberleriyle başlar, sonra yeni çıkanları ekler. Geçmiş tarihli haberler için tarihli aramayı kullanın.</p>
+                </div>
+                @if ($canSearchArchive)
+                    <a href="{{ route('articles.archive', ['prefill' => $tracker->query]) }}" class="btn-glass">Tarihli arama</a>
+                @else
+                    <a href="{{ route('plans.index') }}" class="btn-primary">Premium hesaba geçin</a>
+                @endif
+            </section>
         </section>
 
         <aside class="space-y-6 lg:col-span-4" aria-label="Görev ayarları">

@@ -34,15 +34,15 @@ class RunTrackerTest extends TestCase
         Notification::assertSentTo($tracker->user, fn (NewArticlesFound $n): bool => $n->articles->count() === 2);
     }
 
-    public function test_first_run_looks_back_a_week_and_later_runs_a_day(): void
+    public function test_first_run_looks_back_a_week_with_bing_and_later_runs_a_day_without(): void
     {
         Notification::fake();
         $this->freezeTime();
         $tracker = Tracker::factory()->create();
         $windows = [];
         $this->mock(NewsSearch::class, function (MockInterface $mock) use (&$windows): void {
-            $mock->shouldReceive('search')->andReturnUsing(function (string $query, $since) use (&$windows) {
-                $windows[] = (int) round($since->diffInHours(now()));
+            $mock->shouldReceive('search')->andReturnUsing(function (string $query, $since, $until = null, bool $includeBing = false) use (&$windows) {
+                $windows[] = [(int) round($since->diffInHours(now())), $includeBing];
 
                 return collect();
             });
@@ -52,7 +52,7 @@ class RunTrackerTest extends TestCase
         (new RunTracker($tracker))->handle(app(NewsSearch::class));
         (new RunTracker($tracker->fresh()))->handle(app(NewsSearch::class));
 
-        $this->assertSame([168, 24], $windows);
+        $this->assertSame([[168, true], [24, false]], $windows);
     }
 
     public function test_does_not_email_when_notifications_are_off(): void

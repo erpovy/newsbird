@@ -69,7 +69,7 @@ class NewsSearch
     /**
      * @return Collection<int, array{title: string, url: string, source_name: string, published_at: CarbonImmutable}>
      */
-    public function search(string $query, CarbonInterface $since, ?CarbonInterface $until = null): Collection
+    public function search(string $query, CarbonInterface $since, ?CarbonInterface $until = null, bool $includeBing = false): Collection
     {
         $sources = Source::active()->get();
 
@@ -77,8 +77,8 @@ class NewsSearch
             return collect();
         }
 
-        // Trackers (no end date) run hourly, so only archive searches go to Bing to stay under its rate limit.
-        $fromBing = $until === null ? collect() : $this->searchBingNews($query, $sources);
+        // Trackers run hourly, so only archive searches and a tracker's first run go to Bing to stay under its rate limit.
+        $fromBing = $until !== null || $includeBing ? $this->searchBingNews($query, $sources) : collect();
 
         return $this->searchIndex($query, $since, $until, $sources)
             ->concat($fromBing)

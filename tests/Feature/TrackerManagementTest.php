@@ -111,6 +111,27 @@ class TrackerManagementTest extends TestCase
         $this->actingAs($user)->get(route('trackers.show', $mine))->assertOk()->assertSee('Benim haberim');
     }
 
+    public function test_tracker_page_points_to_dated_search_or_to_the_premium_plans(): void
+    {
+        $user = $this->userOnPlan();
+        $tracker = Tracker::factory()->for($user)->create(['query' => 'merkez bankası']);
+
+        $this->actingAs($user)->get(route('trackers.show', $tracker))
+            ->assertOk()
+            ->assertSee('Belirli bir tarih aralığında haber arıyorsanız')
+            ->assertSee(route('plans.index'));
+
+        $user->plan->update(['has_archive_search' => true]);
+
+        $archive = route('articles.archive', ['prefill' => 'merkez bankası']);
+        $this->actingAs($user->fresh())->get(route('trackers.show', $tracker))
+            ->assertOk()
+            ->assertSee($archive);
+        $this->actingAs($user->fresh())->get($archive)
+            ->assertOk()
+            ->assertSee('value="merkez bankası"', false);
+    }
+
     public function test_app_pages_render(): void
     {
         $this->seed(PlanSeeder::class);
