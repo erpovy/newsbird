@@ -38,6 +38,9 @@
                 @elseif ($current->articles()->isEmpty())
                     <p class="px-4 py-12 text-center text-sm text-white/50">Bu aralıkta haber bulunamadı.</p>
                 @else
+                    @if ($notice = $current->truncationNotice())
+                        <p class="mx-3 mb-3 rounded-2xl bg-amber-300/10 px-4 py-3 text-sm text-amber-100" role="status">{{ $notice }}</p>
+                    @endif
                     <div class="px-3 pb-3">
                         <a href="{{ route('articles.archive.pdf', $current) }}" class="btn-glass btn-sm inline-flex">PDF indir</a>
                     </div>

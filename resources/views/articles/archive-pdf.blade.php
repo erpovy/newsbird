@@ -21,6 +21,9 @@
     <p class="meta">
         {{ $search->from_date->format('d.m.Y') }} – {{ $search->to_date->format('d.m.Y') }} · {{ count($search->results) }} haber · NewsBird
     </p>
+    @if ($notice = $search->truncationNotice())
+        <p class="meta">{{ $notice }}</p>
+    @endif
 
     @if ($search->articles()->isEmpty())
         <p>Bu aralıkta haber bulunamadı.</p>

@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\ArchiveSearch;
+use App\Models\FeedItem;
 use App\Models\Plan;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\NewsSearch;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -49,6 +51,46 @@ class ArchiveSearchTest extends TestCase
 
         // Faking Bing resets the recorder: the search itself makes only the Bing request.
         Http::assertSentCount(1);
+    }
+
+    public function test_search_cut_at_the_result_limit_says_so_and_shows_the_oldest_date(): void
+    {
+        $source = Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr']);
+        $start = CarbonImmutable::parse('2024-01-01 00:00:00');
+        $rows = [];
+
+        foreach (range(1, NewsSearch::MAX_INDEX_RESULTS + 1) as $i) {
+            $url = "https://www.aa.com.tr/faiz-{$i}";
+            $rows[] = ['source_id' => $source->id, 'title' => "Faiz {$i}", 'url' => $url, 'url_hash' => sha1($url),
+                'search_text' => NewsSearch::indexText("Faiz {$i}"), 'published_at' => $start->addMinutes($i), 'created_at' => now()];
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            FeedItem::insert($chunk);
+        }
+
+        Http::fake(['www.bing.com/*' => Http::response('', 500)]);
+
+        $this->actingAs($this->userOnPlan(true))
+            ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31']))
+            ->assertOk()
+            ->assertSee('En yeni 2.000 haber gösteriliyor')
+            ->assertSee('01.01.2024 00:02');
+
+        $this->assertTrue(ArchiveSearch::sole()->is_truncated);
+    }
+
+    public function test_search_under_the_result_limit_shows_no_cut_notice(): void
+    {
+        $this->ingest([['Ocak faiz kararı', 'https://www.aa.com.tr/ocak', 'Mon, 15 Jan 2024 10:00:00 +0300']]);
+        Http::fake(['www.bing.com/*' => Http::response('', 500)]);
+
+        $this->actingAs($this->userOnPlan(true))
+            ->get(route('articles.archive', ['q' => 'faiz', 'from' => '2024-01-01', 'to' => '2024-01-31']))
+            ->assertOk()
+            ->assertDontSee('haber gösteriliyor');
+
+        $this->assertFalse(ArchiveSearch::sole()->is_truncated);
     }
 
     public function test_archive_search_adds_bing_news_results_from_trusted_sources(): void

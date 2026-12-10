@@ -74,7 +74,9 @@ class ArchiveSearchController extends Controller
             ->whereDate('from_date', $from)
             ->whereDate('to_date', $to)
             ->firstOrNew();
-        $saved->fill(['query' => $query, 'from_date' => $from, 'to_date' => $to, 'results' => $results])->save();
+        // shortcut: Bing results count toward the limit, so an index just under it may be flagged; exact only if search() reports the cut.
+        $isTruncated = count($results) >= NewsSearch::MAX_INDEX_RESULTS;
+        $saved->fill(['query' => $query, 'from_date' => $from, 'to_date' => $to, 'results' => $results, 'is_truncated' => $isTruncated])->save();
         $saved->touch();
 
         $hasGuessedTitles = FeedItem::query()

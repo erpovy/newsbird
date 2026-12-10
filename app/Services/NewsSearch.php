@@ -31,7 +31,10 @@ class NewsSearch
 
     private const FEED_CONCURRENCY = 8;
 
-    private const MAX_INDEX_RESULTS = 2000;
+    /**
+     * Index results per search, newest first; an archive search that reaches it is saved as cut.
+     */
+    public const MAX_INDEX_RESULTS = 2000;
 
     private const MAX_SEARCH_TEXT_LENGTH = 2000;
 
