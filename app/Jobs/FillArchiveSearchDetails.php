@@ -6,22 +6,24 @@ use App\Models\ArchiveSearch;
 use App\Models\FeedItem;
 use App\Services\SitemapArchive;
 use Carbon\CarbonImmutable;
-use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
  * A search reads real titles and dates only for its newest sitemap results; this reads the rest in the
  * background and rewrites the saved search, so reopening it shows every article's real title.
+ * A large search is read over several runs: each run queues the next while pages are left.
+ * The unique lock ends when a run starts, so a run can queue the next one.
  */
-class FillArchiveSearchDetails implements ShouldBeUnique, ShouldQueue
+class FillArchiveSearchDetails implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
     use Queueable;
 
     /**
-     * Article pages read per run; a huge result list is finished by the next search that shows it.
+     * Article pages read per run, so one run stays well inside the job timeout.
      */
-    private const MAX_PAGES = 300;
+    public const PAGES_PER_RUN = 300;
 
     private const PAGES_PER_BATCH = 40;
 
@@ -53,11 +55,11 @@ class FillArchiveSearchDetails implements ShouldBeUnique, ShouldQueue
     {
         $results = $this->archiveSearch->results;
         $hashes = array_map(fn (array $result): string => sha1($result['url']), $results);
+        $unread = fn () => FeedItem::query()->whereIn('url_hash', $hashes)->where('needs_details', true);
+        $unreadBefore = $unread()->count();
 
-        FeedItem::query()
-            ->whereIn('url_hash', $hashes)
-            ->where('needs_details', true)
-            ->limit(self::MAX_PAGES)
+        $unread()
+            ->limit(self::PAGES_PER_RUN)
             ->get()
             ->chunk(self::PAGES_PER_BATCH)
             ->each(fn ($batch) => $archive->fillDetails($batch->values()));
@@ -83,5 +85,12 @@ class FillArchiveSearchDetails implements ShouldBeUnique, ShouldQueue
             ->all();
 
         $this->archiveSearch->update(['results' => $updated]);
+
+        $unreadAfter = $unread()->count();
+
+        // Stops when a run read no page (the sites were unreachable), so it never loops on failures.
+        if ($unreadAfter > 0 && $unreadAfter < $unreadBefore) {
+            self::dispatch($this->archiveSearch);
+        }
     }
 }

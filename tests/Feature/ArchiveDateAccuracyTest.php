@@ -9,7 +9,9 @@ use App\Models\Source;
 use App\Services\NewsSearch;
 use App\Services\SitemapArchive;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class ArchiveDateAccuracyTest extends TestCase
@@ -107,6 +109,31 @@ class ArchiveDateAccuracyTest extends TestCase
         $this->assertSame([self::IN_MONTH], array_column($saved->fresh()->results, 'url'));
     }
 
+    public function test_a_saved_search_larger_than_one_run_queues_the_next_run(): void
+    {
+        Queue::fake();
+        $saved = $this->searchWithUnreadPages(FillArchiveSearchDetails::PAGES_PER_RUN + 1);
+        Http::fake(['www.sabah.com.tr/*' => Http::response('<html><head><title>Gerçek başlık</title><meta property="article:published_time" content="2026-10-15T10:00:00+03:00"></head></html>')]);
+
+        (new FillArchiveSearchDetails($saved))->handle(app(SitemapArchive::class));
+
+        $this->assertSame(1, FeedItem::where('needs_details', true)->count());
+        $this->assertSame(FillArchiveSearchDetails::PAGES_PER_RUN, collect($saved->fresh()->results)->where('title', 'Gerçek başlık')->count());
+        Queue::assertPushed(FillArchiveSearchDetails::class, fn (FillArchiveSearchDetails $job): bool => $job->archiveSearch->is($saved));
+    }
+
+    public function test_a_run_that_reads_no_page_does_not_queue_another(): void
+    {
+        Queue::fake();
+        $saved = $this->searchWithUnreadPages(3);
+        Http::fake(fn () => throw new ConnectionException('Site erişilemiyor'));
+
+        (new FillArchiveSearchDetails($saved))->handle(app(SitemapArchive::class));
+
+        $this->assertSame(3, FeedItem::where('needs_details', true)->count());
+        Queue::assertNothingPushed();
+    }
+
     public function test_trackers_do_not_get_entries_whose_date_is_only_an_estimate(): void
     {
         $source = Source::factory()->create(['domain' => 'sabah.com.tr']);
@@ -146,6 +173,22 @@ class ArchiveDateAccuracyTest extends TestCase
         )]);
 
         app(SitemapArchive::class)->crawl(5);
+    }
+
+    private function searchWithUnreadPages(int $count): ArchiveSearch
+    {
+        $source = Source::factory()->create(['name' => 'Sabah', 'domain' => 'sabah.com.tr']);
+        $urls = array_map(fn (int $i): string => "https://www.sabah.com.tr/gundem/haber-{$i}", range(1, $count));
+
+        foreach ($urls as $url) {
+            $this->item($source, $url, '2026-10-15 10:00:00', needsDetails: true);
+        }
+
+        return ArchiveSearch::factory()->create([
+            'from_date' => '2026-10-01',
+            'to_date' => '2026-10-31',
+            'results' => array_map(fn (string $url): array => ['title' => 'Tahmini', 'url' => $url, 'source_name' => 'Sabah', 'published_at' => '2026-10-15T10:00:00+03:00'], $urls),
+        ]);
     }
 
     private function item(Source $source, string $url, string $publishedAt, bool $needsDetails, bool $isEstimate = false): FeedItem
