@@ -65,6 +65,23 @@ class AdminTest extends TestCase
             ->assertSessionHasErrors('domain');
     }
 
+    public function test_admin_searches_and_filters_sources(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Source::factory()->create(['name' => 'Bozuk Haber', 'domain' => 'bozuk.com', 'feed_url' => 'https://bozuk.com/rss', 'feed_failures' => 3]);
+        Source::factory()->create(['name' => 'Kapalı Haber', 'domain' => 'kapali.com', 'is_active' => false]);
+        Source::factory()->create(['name' => 'Sağlam Haber', 'domain' => 'saglam.com']);
+
+        $this->actingAs($admin)->get(route('admin.sources.index', ['filter' => 'failing']))
+            ->assertOk()->assertSee('bozuk.com')->assertDontSee('kapali.com')->assertDontSee('saglam.com');
+        $this->actingAs($admin)->get(route('admin.sources.index', ['filter' => 'inactive']))
+            ->assertSee('kapali.com')->assertDontSee('bozuk.com');
+        $this->actingAs($admin)->get(route('admin.sources.index', ['q' => 'SAĞLAM']))
+            ->assertSee('saglam.com')->assertDontSee('bozuk.com');
+        $this->actingAs($admin)->get(route('admin.sources.index', ['q' => 'yok-boyle']))
+            ->assertSee('Bu aramaya uyan kaynak yok.');
+    }
+
     public function test_admin_changes_a_users_plan(): void
     {
         $admin = User::factory()->admin()->create();

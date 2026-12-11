@@ -11,14 +11,45 @@ use Illuminate\View\View;
 
 class SourceController extends Controller
 {
+    /** Filters the list offers, by query-string value. */
+    private const FILTERS = ['all', 'failing', 'inactive'];
+
     /**
-     * List the trusted sources whitelist.
+     * List the trusted sources whitelist, optionally searched and filtered.
      */
-    public function index(): View
+    public function index(Request $request): View
     {
-        return view('admin.sources', ['sources' => Source::orderBy('name')
+        // shortcut: the whitelist holds tens of rows, so counts and filters run on the loaded collection; move to queries past a few thousand.
+        $sources = Source::orderBy('name')
             ->withCount(['sitemapFiles', 'sitemapFiles as crawled_sitemap_files_count' => fn ($q) => $q->whereNotNull('crawled_at')])
-            ->get()]);
+            ->get();
+
+        $search = trim((string) $request->query('q', ''));
+        $filter = in_array($request->query('filter'), self::FILTERS, true) ? $request->query('filter') : 'all';
+        $isFailing = fn (Source $source): bool => ($source->feed_url || $source->listing_url) && ! $source->isFeedHealthy();
+
+        $shown = $sources
+            ->filter(fn (Source $source): bool => $search === ''
+                || str_contains(mb_strtolower($source->name.' '.$source->domain), mb_strtolower($search)))
+            ->filter(fn (Source $source): bool => match ($filter) {
+                'failing' => $isFailing($source),
+                'inactive' => ! $source->is_active,
+                default => true,
+            });
+
+        return view('admin.sources', [
+            'sources' => $shown,
+            'search' => $search,
+            'filter' => $filter,
+            'counts' => [
+                'all' => $sources->count(),
+                'active' => $sources->where('is_active', true)->count(),
+                'failing' => $sources->filter($isFailing)->count(),
+                'inactive' => $sources->where('is_active', false)->count(),
+                'archived' => $sources->filter(fn (Source $source): bool => $source->crawl_sitemaps && $source->sitemap_files_count > 0)->count(),
+            ],
+            'isFailing' => $isFailing,
+        ]);
     }
 
     /**
