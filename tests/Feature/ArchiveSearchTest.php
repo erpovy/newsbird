@@ -93,6 +93,40 @@ class ArchiveSearchTest extends TestCase
         $this->assertFalse(ArchiveSearch::sole()->is_truncated);
     }
 
+    public function test_a_saved_search_older_than_a_day_is_run_again_when_opened(): void
+    {
+        $this->ingest([['Faiz kararı açıklandı', 'https://www.aa.com.tr/faiz-yeni', 'Mon, 15 Jan 2024 10:00:00 GMT']]);
+        Http::fake(['www.bing.com/*' => Http::response('<?xml version="1.0"?><rss><channel></channel></rss>')]);
+        $user = $this->userOnPlan(true);
+        $old = ['title' => 'Eski sonuç listesi', 'url' => 'https://www.aa.com.tr/eski', 'source_name' => 'AA', 'published_at' => '2024-01-10T10:00:00+03:00'];
+        $stale = ArchiveSearch::factory()->for($user)->create(['query' => 'faiz', 'from_date' => '2024-01-01', 'to_date' => '2024-01-31', 'results' => [$old]]);
+        $stale->forceFill(['updated_at' => now()->subDays(2)])->saveQuietly();
+        $fresh = ArchiveSearch::factory()->for($user)->create(['query' => 'faiz', 'from_date' => '2024-02-01', 'to_date' => '2024-02-28', 'results' => [$old]]);
+
+        $this->actingAs($user)->get(route('articles.archive', ['saved' => $stale->id]))
+            ->assertOk()
+            ->assertSee('Faiz kararı açıklandı')
+            ->assertDontSee('Eski sonuç listesi');
+        $this->actingAs($user)->get(route('articles.archive', ['saved' => $fresh->id]))
+            ->assertOk()
+            ->assertSee('Eski sonuç listesi');
+
+        $this->assertSame(2, $user->archiveSearches()->count());
+    }
+
+    public function test_result_counts_use_a_thousands_separator(): void
+    {
+        $user = $this->userOnPlan(true);
+        $results = array_map(fn (int $i): array => ['title' => "Haber {$i}.", 'url' => "https://www.aa.com.tr/{$i}", 'source_name' => 'AA',
+            'published_at' => CarbonImmutable::parse('2024-01-31 12:00')->subMinutes($i)->toIso8601String()], range(1, 1500));
+        $saved = ArchiveSearch::factory()->for($user)->create(['results' => $results]);
+
+        $this->actingAs($user)->get(route('articles.archive', ['saved' => $saved->id]))
+            ->assertOk()
+            ->assertSee('(1.500 haber)')
+            ->assertSee('1.500 haber');
+    }
+
     public function test_saved_results_are_paged_with_a_chosen_page_size(): void
     {
         $user = $this->userOnPlan(true);

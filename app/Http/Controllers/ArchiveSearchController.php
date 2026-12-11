@@ -21,6 +21,8 @@ class ArchiveSearchController extends Controller
      */
     private const MAX_SAVED_SEARCHES = 50;
 
+    private const REFRESH_AFTER_HOURS = 24;
+
     /**
      * Results per page the reader can choose; the first is the default.
      */
@@ -40,6 +42,11 @@ class ArchiveSearchController extends Controller
             $current = $this->runAndSave($request, $user, $search);
         } elseif ($isAllowed && $request->filled('saved')) {
             $current = $user->archiveSearches()->findOrFail($request->integer('saved'));
+
+            // The index keeps growing and correcting dates, so an old saved list is searched again when reopened.
+            if ($current->updated_at->lt(now()->subHours(self::REFRESH_AFTER_HOURS))) {
+                $current = $this->save($user, $search, $current->query, $current->from_date->toImmutable()->startOfDay(), $current->to_date->toImmutable()->endOfDay());
+            }
         }
 
         $perPage = in_array($request->integer('per_page'), self::PER_PAGE_OPTIONS, true) ? $request->integer('per_page') : self::PER_PAGE_OPTIONS[0];
@@ -87,10 +94,11 @@ class ArchiveSearchController extends Controller
             'to' => ['required', 'date', 'before_or_equal:today'],
         ]);
 
-        $query = trim($validated['q']);
-        $from = CarbonImmutable::parse($validated['from'])->startOfDay();
-        $to = CarbonImmutable::parse($validated['to'])->endOfDay();
+        return $this->save($user, $search, trim($validated['q']), CarbonImmutable::parse($validated['from'])->startOfDay(), CarbonImmutable::parse($validated['to'])->endOfDay());
+    }
 
+    private function save(User $user, NewsSearch $search, string $query, CarbonImmutable $from, CarbonImmutable $to): ArchiveSearch
+    {
         $results = $search->search($query, $from, $to)
             ->map(fn (array $item): array => [...$item, 'published_at' => $item['published_at']->toIso8601String()])
             ->all();

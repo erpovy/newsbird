@@ -2,12 +2,14 @@
 
 namespace App\Jobs;
 
+use App\Models\FeedItem;
 use App\Models\Tracker;
 use App\Notifications\NewArticlesFound;
 use App\Services\NewsSearch;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Notification;
 
 class RunTracker implements ShouldBeUnique, ShouldQueue
@@ -66,7 +68,10 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
             ->pluck('url_hash')
             ->all();
 
-        $newArticles = $search->withDetails($found->reject(fn (array $item): bool => in_array(sha1($item['url']), $known, true)))
+        $candidates = $found->reject(fn (array $item): bool => in_array(sha1($item['url']), $known, true));
+        $unreadBefore = $this->unreadPages($candidates);
+
+        $newArticles = $search->withDetails($candidates)
             // The article page may show an older date than the sitemap did.
             ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since))
             ->map(fn (array $item) => $tracker->articles()->create([
@@ -74,10 +79,30 @@ class RunTracker implements ShouldBeUnique, ShouldQueue
                 'url_hash' => sha1($item['url']),
             ]));
 
-        $tracker->update(['last_run_at' => now()]);
+        $unreadAfter = $this->unreadPages($candidates);
+
+        if ($unreadAfter > 0 && $unreadAfter < $unreadBefore) {
+            // One run reads only so many pages; run again in a minute over the same window instead of leaving the rest past it.
+            $tracker->update(['next_run_at' => now()]);
+        } else {
+            $tracker->update(['last_run_at' => now()]);
+        }
 
         if ($newArticles->isNotEmpty()) {
             Notification::send($tracker->recipients, new NewArticlesFound($tracker, $newArticles->values()));
         }
+    }
+
+    /**
+     * How many of these results still wait for their article page to be read.
+     *
+     * @param  Collection<int, array{url: string}>  $results
+     */
+    private function unreadPages(Collection $results): int
+    {
+        return FeedItem::query()
+            ->whereIn('url_hash', $results->map(fn (array $item): string => sha1($item['url'])))
+            ->where('needs_details', true)
+            ->count();
     }
 }

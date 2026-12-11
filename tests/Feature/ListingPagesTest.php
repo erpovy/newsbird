@@ -86,6 +86,32 @@ class ListingPagesTest extends TestCase
         $this->assertFalse(FeedItem::sole()->date_is_estimate);
     }
 
+    public function test_a_label_every_link_shares_gives_way_to_the_heading_of_its_card(): void
+    {
+        $this->source();
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<div class="card"><a href="/haberler/410/1/asgari" title="Haber detayı için tıklayın."><img src="x.jpg"></a><div class="card-body"><span>16 Aralık 2024, Pazartesi</span><a href="javascript:void(0)" title="Bakanlık">ÇSGB</a><h5 title="Asgari Ücret Tespit Komisyonu ilk toplantısını yaptı">Asgari Ücret Tespit …</h5></div><a href="/haberler/410/1/asgari" title="Haber detayı için tıklayın.">Haber Detay</a></div><div class="card"><a href="/haberler/410/2/kosova" title="Haber detayı için tıklayın."><img src="x.jpg"></a><div class="card-body"><span>2 Aralık 2026, Çarşamba</span><a href="javascript:void(0)" title="Bakanlık">ÇSGB</a><h5 title="Türkiye ile Kosova arasında sosyal güvenlik anlaşması imzalandı">Türkiye ile Kosova a…</h5></div><a href="/haberler/410/2/kosova" title="Haber detayı için tıklayın.">Haber Detay</a></div><div class="card"><a href="/haberler/410/3/tisk" title="Haber detayı için tıklayın."><img src="x.jpg"></a><div class="card-body"><span>1 Aralık 2026, Salı</span><a href="javascript:void(0)" title="Bakanlık">ÇSGB</a><h5 title="Bakan Işıkhan TİSK ödül törenine katıldı">Bakan Işıkhan TİSK ö…</h5></div><a href="/haberler/410/3/tisk" title="Haber detayı için tıklayın.">Haber Detay</a></div>')]);
+
+        app(ListingPages::class)->ingest();
+
+        $this->assertSame([
+            'asgari' => ['Asgari Ücret Tespit Komisyonu ilk toplantısını yaptı', '2024-12-16'],
+            'kosova' => ['Türkiye ile Kosova arasında sosyal güvenlik anlaşması imzalandı', '2026-12-02'],
+            'tisk' => ['Bakan Işıkhan TİSK ödül törenine katıldı', '2026-12-01'],
+        ], FeedItem::orderBy('url')->get()->mapWithKeys(fn (FeedItem $item): array => [basename($item->url) => [$item->title, $item->published_at->toDateString()]])->sortKeys()->all());
+    }
+
+    public function test_a_date_after_today_is_not_taken_as_the_list_date(): void
+    {
+        $this->source();
+        $this->travelTo(now()->setDate(2026, 12, 10));
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<p><a href="/haberler/410/1/tetz">TETZ buluşma programı Karadağ\'da düzenlendi 6 Haziran 2027</a></p>'
+            .'<p><a href="/haberler/410/2/bakan">Bakan öğretmenlerle bir araya geldi 8 Aralık 2026</a></p>')]);
+
+        app(ListingPages::class)->ingest();
+
+        $this->assertSame(['bakan'], FeedItem::get()->map(fn (FeedItem $item): string => basename($item->url))->all());
+    }
+
     public function test_a_list_with_dates_skips_its_undated_links_as_menu_links(): void
     {
         $this->source();
@@ -132,6 +158,17 @@ class ListingPagesTest extends TestCase
         $this->assertSame([$kept->id], FeedItem::pluck('id')->all());
     }
 
+    public function test_migration_drops_iletisim_links_so_its_list_is_read_again_with_dates(): void
+    {
+        $iletisim = Source::factory()->create(['domain' => 'iletisim.gov.tr', 'listing_url' => 'https://www.iletisim.gov.tr/turkce/haberler']);
+        $this->item($iletisim, 'https://www.iletisim.gov.tr/turkce/haberler/detay/mesaj', isEstimate: true);
+        $kept = $this->item($this->source(), 'https://www.ornek.gov.tr/haberler/410/1/haber', isEstimate: false);
+
+        (require database_path('migrations/2026_12_11_090000_reread_iletisim_listing.php'))->up();
+
+        $this->assertSame([$kept->id], FeedItem::pluck('id')->all());
+    }
+
     public function test_reads_pages_sent_in_the_turkish_windows_charset(): void
     {
         $this->source();
@@ -174,11 +211,22 @@ class ListingPagesTest extends TestCase
             ->assertSee('1 kez başarısız');
     }
 
+    public function test_an_empty_listing_marks_the_source_failed_instead_of_stopping_the_run(): void
+    {
+        $source = $this->source();
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('')]);
+
+        $this->assertSame(0, app(ListingPages::class)->ingest());
+
+        $this->assertSame(1, $source->fresh()->feed_failures);
+    }
+
     #[DataProvider('governmentPages')]
     public function test_government_sources_take_their_news_and_skip_other_pages(string $domain, string $article, string $other): void
     {
         Source::factory()->create(['domain' => 'aa.com.tr']);
         (require database_path('migrations/2026_12_10_170000_add_government_listing_sources.php'))->up();
+        (require database_path('migrations/2026_12_11_100000_add_more_government_listing_sources.php'))->up();
         $source = Source::where('domain', $domain)->sole();
 
         $this->assertMatchesRegularExpression($source->listing_pattern, $article);
@@ -201,6 +249,14 @@ class ListingPagesTest extends TestCase
             'transport' => ['uab.gov.tr', 'https://www.uab.gov.tr/haberler/14-bin-personel-ile-karla-mucadele/', 'https://www.uab.gov.tr/haberler/'],
             'foreign affairs' => ['mfa.gov.tr', 'https://www.mfa.gov.tr/sayin-bakanimizin-irak-i-ziyareti--7-8-aralik-2026-bagdat.tr.mfa', 'https://www.mfa.gov.tr/bakanlik-genel.tr.mfa'],
             'official gazette' => ['resmigazete.gov.tr', 'https://www.resmigazete.gov.tr/eskiler/2026/12/20261210-1.htm', 'https://www.resmigazete.gov.tr/eskiler/2026/12/20261210-2.pdf'],
+            'justice' => ['adalet.gov.tr', 'https://www.adalet.gov.tr/cagla-tugaltay-cinayetinde-2-supheli-daha-gozaltina-alindi', 'https://www.adalet.gov.tr/haberler'],
+            'labour' => ['csgb.gov.tr', 'https://www.csgb.gov.tr/haberler/asgari-ucret-tespit-komisyonu-ilk-toplantisini-yapti/', 'https://www.csgb.gov.tr/bakanlik/hakkinda/misyon-ve-vizyon/'],
+            'environment' => ['csb.gov.tr', 'https://csb.gov.tr/haberler/tapuda-yeni-donem-basliyor-307645', 'https://csb.gov.tr/haberler'],
+            'energy' => ['enerji.gov.tr', 'https://enerji.gov.tr/haber-detay?id=32000', 'https://enerji.gov.tr/duyuru-detay?id=30688'],
+            'interior' => ['icisleri.gov.tr', 'https://www.icisleri.gov.tr/afad-gozetiminde-jandarma-personeli-eskisehirde-karli-havada-enkaz-tatbikati-yapti', 'https://www.icisleri.gov.tr/haberler-yeni'],
+            'agriculture' => ['tarimorman.gov.tr', 'https://www.tarimorman.gov.tr/Haber/7444/Turkiyenin-Su-Yonetimi-Vizyonu-Bm-Su-Konferansinda-Uluslararasi-Paydaslarla-Paylasildi', 'https://www.tarimorman.gov.tr/Sayfalar/Detay.aspx?SayfaId=62'],
+            'trade' => ['ticaret.gov.tr', 'https://ticaret.gov.tr/haberler/tapuda-yeni-donem-basliyor', 'https://ticaret.gov.tr/haberler'],
+            'court of cassation' => ['yargitay.gov.tr', 'https://www.yargitay.gov.tr/sayfa/yargitay-baskani-sayin-omer-kerkezin-10-kasim-ataturku-anma-mesaji/2470', 'https://www.yargitay.gov.tr/sayfa/iletisim/78'],
         ];
     }
 

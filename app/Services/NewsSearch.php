@@ -80,7 +80,15 @@ class NewsSearch
         // Trackers run hourly, so only archive searches and a tracker's first run go to Bing to stay under its rate limit.
         $fromBing = $until !== null || $includeBing ? $this->searchBingNews($query, $sources) : collect();
 
-        return $this->searchIndex($query, $since, $until, $sources)
+        $fromIndex = $this->searchIndex($query, $since, $until, $sources);
+
+        // A full index list stops at a date; older Bing results would look like the only news before it.
+        if ($fromIndex->count() >= self::MAX_INDEX_RESULTS) {
+            $oldest = $fromIndex->min('published_at');
+            $fromBing = $fromBing->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($oldest));
+        }
+
+        return $fromIndex
             ->concat($fromBing)
             ->filter(fn (array $item): bool => $item['published_at']->greaterThanOrEqualTo($since)
                 && ($until === null || $item['published_at']->lessThanOrEqualTo($until)))
@@ -105,7 +113,7 @@ class NewsSearch
             ->get()
             ->keyBy('url_hash');
 
-        // shortcut: past DETAILS_PER_TRACKER_RUN pages the rest wait a run and may leave the look-back window; queue the reading if trackers hit it.
+        // RunTracker runs again a minute later when pages are left for the next run.
         $this->archive->fillDetails($unread->take(self::DETAILS_PER_TRACKER_RUN));
 
         return $results

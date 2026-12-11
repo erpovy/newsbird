@@ -16,5 +16,7 @@ git pull --ff-only
 composer install --no-dev --optimize-autoloader --no-interaction
 "$PHP" artisan migrate --force
 "$PHP" artisan optimize
+# A scheduled run cut off by the update leaves its overlap lock, which would skip that task for up to 10 minutes.
+"$PHP" artisan schedule:clear-cache
 
 echo "Deploy tamam: $(git log -1 --format='%h %s')"

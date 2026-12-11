@@ -59,8 +59,9 @@ class SourceSeeder extends Seeder
         }
 
         $governmentSites = require database_path('migrations/2026_12_10_170000_add_government_listing_sources.php');
+        $moreGovernmentSites = require database_path('migrations/2026_12_11_100000_add_more_government_listing_sources.php');
 
-        foreach ($governmentSites::SOURCES as $source) {
+        foreach ([...$governmentSites::SOURCES, ...$moreGovernmentSites::SOURCES] as $source) {
             Source::updateOrCreate(['domain' => $source['domain']], [...$source, 'feed_url' => null, 'crawl_sitemaps' => false]);
         }
     }

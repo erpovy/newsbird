@@ -19,7 +19,7 @@
     <img src="{{ public_path('images/logo-pdf.jpg') }}" alt="newsbird" class="logo">
     <h1>“{{ $search->query }}”</h1>
     <p class="meta">
-        {{ $search->from_date->format('d.m.Y') }} – {{ $search->to_date->format('d.m.Y') }} · {{ count($search->results) }} haber · NewsBird
+        {{ $search->from_date->format('d.m.Y') }} – {{ $search->to_date->format('d.m.Y') }} · {{ number_format(count($search->results), 0, ',', '.') }} haber · NewsBird
     </p>
     @if ($notice = $search->truncationNotice())
         <p class="meta">{{ $notice }}</p>

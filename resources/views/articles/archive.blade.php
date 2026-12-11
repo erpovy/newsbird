@@ -28,7 +28,7 @@
                 <h2 id="results-heading" class="px-3 pt-2 pb-3 text-sm font-semibold text-white/80">
                     @if ($current)
                         “{{ $current->query }}” · {{ $current->from_date->format('d.m.Y') }} – {{ $current->to_date->format('d.m.Y') }}
-                        <span class="font-normal text-white/50">({{ count($current->results) }} haber)</span>
+                        <span class="font-normal text-white/50">({{ number_format(count($current->results), 0, ',', '.') }} haber)</span>
                     @else
                         Sonuçlar
                     @endif
@@ -72,7 +72,7 @@
                                    @class(['block min-w-0 flex-1 rounded-2xl px-3 py-2.5 transition hover:bg-white/[0.06]', 'bg-white/[0.08]' => $current?->is($saved)])>
                                     <span class="block truncate text-sm font-medium text-white">“{{ $saved->query }}”</span>
                                     <span class="mt-0.5 block text-xs text-white/50">
-                                        {{ $saved->from_date->format('d.m.Y') }} – {{ $saved->to_date->format('d.m.Y') }} · {{ count($saved->results) }} haber
+                                        {{ $saved->from_date->format('d.m.Y') }} – {{ $saved->to_date->format('d.m.Y') }} · {{ number_format(count($saved->results), 0, ',', '.') }} haber
                                     </span>
                                 </a>
                                 <form method="POST" action="{{ route('articles.archive.destroy', $saved) }}" onsubmit="return confirm(@js('“'.$saved->query.'” araması ve sonuçları silinecek. Devam edilsin mi?'))">

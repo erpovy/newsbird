@@ -108,6 +108,27 @@ class RunTrackerTest extends TestCase
         $this->assertSame(['Merkez Bankası faizi sabit tuttu'], $tracker->articles()->pluck('title')->all());
     }
 
+    public function test_more_pages_than_one_run_reads_are_read_in_a_follow_up_run_a_minute_later(): void
+    {
+        Notification::fake();
+        $tracker = Tracker::factory()->create(['query' => 'merkez bankası', 'next_run_at' => now()->addHour()]);
+        $this->unreadSitemapItems(120);
+        Http::fake(['www.sozcu.com.tr/*' => Http::response('<html><head><title>Merkez Bankası faizi sabit tuttu</title></head></html>')]);
+
+        (new RunTracker($tracker))->handle(app(NewsSearch::class));
+
+        $tracker->refresh();
+        $this->assertSame(100, $tracker->articles()->count());
+        $this->assertNull($tracker->last_run_at);
+        $this->assertTrue(Tracker::due()->whereKey($tracker->id)->exists());
+
+        (new RunTracker($tracker))->handle(app(NewsSearch::class));
+
+        $tracker->refresh();
+        $this->assertSame(120, $tracker->articles()->count());
+        $this->assertNotNull($tracker->last_run_at);
+    }
+
     public function test_articles_whose_page_shows_an_older_date_are_not_stored(): void
     {
         Notification::fake();

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\FeedItem;
 use App\Models\Source;
 use App\Services\NewsSearch;
 use Carbon\CarbonImmutable;
@@ -49,6 +50,27 @@ class NewsSearchTest extends TestCase
 
         $this->assertSame(['https://www.aa.com.tr/faiz'], $results->pluck('url')->all());
         Http::assertSentCount(1);
+    }
+
+    public function test_bing_leaves_no_gap_below_where_a_full_index_list_stops(): void
+    {
+        $source = Source::factory()->create(['name' => 'AA', 'domain' => 'aa.com.tr', 'feed_url' => null]);
+        $rows = array_map(fn (int $i): array => [
+            'source_id' => $source->id, 'title' => "Faiz haberi {$i}", 'url' => "https://www.aa.com.tr/faiz-{$i}", 'url_hash' => sha1("https://www.aa.com.tr/faiz-{$i}"),
+            'search_text' => ' faiz haberi ', 'published_at' => CarbonImmutable::parse('2024-01-31 12:00')->subMinutes($i), 'needs_details' => false, 'date_is_estimate' => false,
+        ], range(1, NewsSearch::MAX_INDEX_RESULTS + 5));
+        foreach (array_chunk($rows, 500) as $chunk) {
+            FeedItem::insert($chunk);
+        }
+        $item = fn (string $url, string $date): string => '<item><title>Faiz kararı</title><link>http://www.bing.com/news/apiclick.aspx?url='.rawurlencode($url)
+            .'&amp;mkt=tr-tr</link><description>Faiz</description><pubDate>'.$date.'</pubDate></item>';
+        Http::fake(['www.bing.com/*' => Http::response('<?xml version="1.0"?><rss><channel>'
+            .$item('https://www.aa.com.tr/bing-yeni', 'Wed, 31 Jan 2024 13:00:00 GMT').$item('https://www.aa.com.tr/bing-eski', 'Tue, 02 Jan 2024 10:00:00 GMT').'</channel></rss>')]);
+
+        $urls = app(NewsSearch::class)->search('faiz', CarbonImmutable::parse('2024-01-01'), CarbonImmutable::parse('2024-01-31 23:59'))->pluck('url');
+
+        $this->assertContains('https://www.aa.com.tr/bing-yeni', $urls);
+        $this->assertNotContains('https://www.aa.com.tr/bing-eski', $urls);
     }
 
     public function test_search_returns_matching_feed_articles_within_the_range(): void

@@ -44,6 +44,11 @@ class ListingPages
      */
     private const DATE_LEVELS = 2;
 
+    /**
+     * A link text shared by this many links is a label, not a title.
+     */
+    private const LABEL_LINKS = 3;
+
     private const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
     private const DATE = '(?:\d{1,2}([.\/ ])\d{1,2}\1\d{4}|\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+\d{4})';
@@ -75,20 +80,31 @@ class ListingPages
                 continue;
             }
 
-            $links = self::articleLinks(self::utf8Body($response), (string) $source->listing_url, (string) $source->listing_pattern);
-
-            if ($links === []) {
-                $source->markFeedFailed('Liste sayfasında haber yok');
-
-                continue;
+            try {
+                $added += $this->store($source, self::utf8Body($response));
+            } catch (Throwable $e) {
+                // One odd page must not stop the other sources.
+                report($e);
+                $source->markFeedFailed($e->getMessage());
             }
-
-            $known = FeedItem::whereIn('url_hash', array_map(sha1(...), array_keys($links)))->pluck('url')->all();
-            $newLinks = $this->withFullTitles(array_diff_key($links, array_flip($known)));
-
-            $added += FeedItem::insertOrIgnore($this->rows($newLinks, $source));
-            $source->markFeedOk();
         }
+
+        return $added;
+    }
+
+    private function store(Source $source, string $html): int
+    {
+        $links = self::articleLinks($html, (string) $source->listing_url, (string) $source->listing_pattern);
+
+        if ($links === []) {
+            $source->markFeedFailed('Liste sayfasında haber yok');
+
+            return 0;
+        }
+
+        $known = FeedItem::whereIn('url_hash', array_map(sha1(...), array_keys($links)))->pluck('url')->all();
+        $added = FeedItem::insertOrIgnore($this->rows($this->withFullTitles(array_diff_key($links, array_flip($known))), $source));
+        $source->markFeedOk();
 
         return $added;
     }
@@ -100,6 +116,10 @@ class ListingPages
      */
     public static function articleLinks(string $html, string $pageUrl, string $pattern): array
     {
+        if (trim($html) === '') {
+            return [];
+        }
+
         $document = new DOMDocument;
         $previous = libxml_use_internal_errors(true);
         // As entities the text no longer depends on the charset the page's own meta tag announces.
@@ -109,6 +129,7 @@ class ListingPages
 
         $xpath = new DOMXPath($document);
         $base = new Uri($pageUrl);
+        $anchors = [];
         $titles = [];
         $dates = [];
 
@@ -131,8 +152,18 @@ class ListingPages
             }
 
             // The same article is often linked twice (picture and headline); the first link with a title (or date) wins.
+            $anchors[$url] ??= $anchor;
             $titles[$url] ??= self::linkTitle($anchor, $xpath);
             $dates[$url] ??= self::linkDate($anchor);
+        }
+
+        // A text many links share is a label ("Haber detayı için tıklayın."); the card's own heading holds the title.
+        $uses = array_count_values(array_filter($titles));
+
+        foreach ($titles as $url => $title) {
+            if ($title === null || $uses[$title] >= self::LABEL_LINKS) {
+                $titles[$url] = self::headingTitle($anchors[$url], $xpath) ?? ($title !== null && $uses[$title] < self::LABEL_LINKS ? $title : null);
+            }
         }
 
         $links = [];
@@ -171,12 +202,41 @@ class ListingPages
         return null;
     }
 
+    /**
+     * The heading of the element around the link that holds no other link, as a card puts its title beside the link.
+     */
+    private static function headingTitle(DOMElement $anchor, DOMXPath $xpath): ?string
+    {
+        $node = $anchor;
+
+        for ($level = 0; $level <= self::DATE_LEVELS; $level++) {
+            $node = $node->parentNode;
+
+            if (! $node instanceof DOMElement || self::linkCount($node) > 1) {
+                return null;
+            }
+
+            $heading = $xpath->query('.//h1|.//h2|.//h3|.//h4|.//h5|.//h6', $node)?->item(0);
+
+            if ($heading instanceof DOMElement) {
+                return self::linkTitle($heading, $xpath);
+            }
+        }
+
+        return null;
+    }
+
     private static function linkCount(DOMElement $element): int
     {
         $hrefs = [];
 
         foreach ($element->getElementsByTagName('a') as $anchor) {
-            $hrefs[trim($anchor->getAttribute('href'))] = true;
+            $href = trim($anchor->getAttribute('href'));
+
+            // Buttons and in-page anchors lead nowhere else.
+            if ($href !== '' && ! str_starts_with($href, 'javascript:') && ! str_starts_with($href, '#')) {
+                $hrefs[$href] = true;
+            }
         }
 
         return count($hrefs);
@@ -194,7 +254,10 @@ class ListingPages
             return null;
         }
 
-        return CarbonImmutable::create((int) $parts[2], (int) $parts[1], (int) $parts[0]);
+        $date = CarbonImmutable::create((int) $parts[2], (int) $parts[1], (int) $parts[0]);
+
+        // A later day is an event the news is about ("6 Haziran 2027'de"), not the day it was published.
+        return $date->isAfter(today()) ? null : $date;
     }
 
     /**
