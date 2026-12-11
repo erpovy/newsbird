@@ -22,11 +22,12 @@
             <tbody class="divide-y divide-white/[0.06]">
                 @foreach ($users as $user)
                     @php($isSelf = auth()->user()->is($user))
+                    @php($canManage = ! $user->is_super_admin || auth()->user()->is_super_admin)
                     <tr @class(['opacity-60' => $user->suspended_at])>
                         <td class="px-4 py-3">
                             <span class="block font-medium text-white">
-                                {{ $user->name }}
-                                @if ($user->is_admin)<span class="chip ml-1 !py-0">admin</span>@endif
+                                <a href="{{ route('admin.users.show', $user) }}" class="hover:underline">{{ $user->name }}</a>
+                                @if ($user->is_super_admin)<span class="chip ml-1 !py-0">superadmin</span>@elseif ($user->is_admin)<span class="chip ml-1 !py-0">admin</span>@endif
                                 @if ($user->suspended_at)<span class="chip chip-paused ml-1 !py-0">askıda</span>@endif
                             </span>
                             <span class="block text-xs text-white/50">{{ $user->email }} @unless ($user->email_verified_at)· doğrulanmadı @endunless</span>
@@ -44,6 +45,7 @@
                             @endif
                         </td>
                         <td class="px-4 py-3">
+                            @if ($canManage)
                             <form method="POST" action="{{ route('admin.users.update', $user) }}" class="flex gap-2">
                                 @csrf @method('PATCH')
                                 <label for="plan-{{ $user->id }}" class="sr-only">Plan</label>
@@ -54,9 +56,12 @@
                                 </select>
                                 <button class="btn-glass btn-sm">Kaydet</button>
                             </form>
+                            @else
+                                <span class="text-xs text-white/40">{{ $user->currentPlan()->name }}</span>
+                            @endif
                         </td>
                         <td class="px-4 py-3">
-                            @unless ($isSelf)
+                            @if (! $isSelf && $canManage)
                                 <div class="flex justify-end gap-1.5">
                                     <form method="POST" action="{{ route('admin.users.admin', $user) }}"
                                           onsubmit="return confirm('{{ $user->is_admin ? 'Yöneticilik kaldırılsın mı?' : 'Bu kullanıcı yönetici yapılsın mı?' }}')">
@@ -74,7 +79,7 @@
                                         <button class="btn-danger btn-sm">Sil</button>
                                     </form>
                                 </div>
-                            @endunless
+                            @endif
                         </td>
                     </tr>
                 @endforeach

@@ -7,8 +7,8 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('app:make-admin {email : E-mail address of an existing user}')]
-#[Description('Grant administrator rights to an existing user')]
+#[Signature('app:make-admin {email : E-mail address of an existing user} {--super : Also make them a super admin}')]
+#[Description('Grant administrator (or super admin) rights to an existing user')]
 class MakeAdmin extends Command
 {
     /**
@@ -24,8 +24,9 @@ class MakeAdmin extends Command
             return self::FAILURE;
         }
 
-        $user->forceFill(['is_admin' => true])->save();
-        $this->info("{$user->email} artık yönetici.");
+        $isSuper = (bool) $this->option('super');
+        $user->forceFill(['is_admin' => true, 'is_super_admin' => $isSuper || $user->is_super_admin])->save();
+        $this->info($isSuper ? "{$user->email} artık superadmin." : "{$user->email} artık yönetici.");
 
         return self::SUCCESS;
     }

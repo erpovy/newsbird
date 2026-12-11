@@ -52,4 +52,15 @@ class UserFactory extends Factory
             'is_admin' => true,
         ]);
     }
+
+    /**
+     * A super admin, who also manages other admins and sees the activity panel.
+     */
+    public function superAdmin(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_admin' => true,
+            'is_super_admin' => true,
+        ]);
+    }
 }

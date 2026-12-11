@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ActivityLog;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -31,3 +32,6 @@ Schedule::command('billing:remind-expiring')->dailyAt('10:00');
 Schedule::command('trackers:generate-briefs')->dailyAt('07:00');
 
 Schedule::command('queue:prune-failed --hours=168')->daily();
+
+// Every request adds an activity row; keep only the last ActivityLog::RETENTION_DAYS days.
+Schedule::command('model:prune', ['--model' => [ActivityLog::class]])->dailyAt('03:00');

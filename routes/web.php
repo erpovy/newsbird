@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ActivityController;
 use App\Http\Controllers\Admin\BankTransferController as AdminBankTransferController;
 use App\Http\Controllers\Admin\OverviewController;
 use App\Http\Controllers\Admin\PlanController as AdminPlanController;
@@ -61,8 +62,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', OverviewController::class)->name('overview.index');
         Route::resource('sources', SourceController::class)->only(['index', 'store', 'update', 'destroy']);
         Route::resource('plans', AdminPlanController::class)->only(['index', 'update']);
-        Route::resource('users', UserController::class)->only(['index', 'update', 'destroy']);
+        Route::resource('users', UserController::class)->only(['index', 'show', 'update', 'destroy']);
         Route::patch('users/{user}/admin', [UserController::class, 'toggleAdmin'])->name('users.admin');
+        Route::patch('users/{user}/super-admin', [UserController::class, 'toggleSuperAdmin'])->middleware('can:super-admin')->name('users.super-admin');
+        Route::post('users/{user}/password-reset', [UserController::class, 'sendPasswordReset'])->middleware('throttle:10,1')->name('users.password-reset');
+        Route::get('activity', ActivityController::class)->middleware('can:super-admin')->name('activity.index');
         Route::patch('users/{user}/suspension', [UserController::class, 'toggleSuspension'])->name('users.suspension');
         Route::get('settings', [SettingController::class, 'index'])->name('settings.index');
         Route::patch('settings/ai-brief', [SettingController::class, 'toggleBrief'])->name('settings.brief');

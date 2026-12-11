@@ -37,6 +37,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_admin' => 'boolean',
+            'is_super_admin' => 'boolean',
             'suspended_at' => 'datetime',
             'team_role' => TeamRole::class,
             'joined_team_at' => 'datetime',

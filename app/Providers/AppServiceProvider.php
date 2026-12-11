@@ -23,6 +23,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::define('admin', fn (User $user): bool => $user->is_admin === true);
+        Gate::define('super-admin', fn (User $user): bool => $user->is_super_admin === true);
 
         Paginator::defaultView('partials.pagination');
     }

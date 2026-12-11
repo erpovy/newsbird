@@ -17,6 +17,9 @@
                 @foreach ([['admin.overview', 'Genel bakış'], ['admin.users', 'Kullanıcılar'], ['admin.plans', 'Fiyatlar'], ['admin.sources', 'Kaynaklar'], ['admin.bank-transfers', 'Havaleler'], ['admin.settings', 'Ayarlar']] as [$route, $label])
                     <a href="{{ route($route.'.index') }}" class="nav-link" @if (request()->routeIs($route.'.*')) aria-current="page" @endif>{{ $label }}</a>
                 @endforeach
+                @can('super-admin')
+                    <a href="{{ route('admin.activity.index') }}" class="nav-link" @if (request()->routeIs('admin.activity.*')) aria-current="page" @endif>Aktivite</a>
+                @endcan
             </div>
 
             <div class="ml-auto flex items-center gap-2">
