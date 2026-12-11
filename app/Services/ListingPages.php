@@ -256,11 +256,13 @@ class ListingPages
     }
 
     /**
-     * The day an address names as "20261208-1.htm", as Resmî Gazete files its issues.
+     * The day an address names as "20261208-1.htm", as Resmî Gazete files its issues,
+     * or ends with as a timestamp ("-20261210171549"), as TBMM does.
      */
     private static function urlDate(string $url): ?CarbonImmutable
     {
-        if (preg_match('#/(\d{4})(\d{2})(\d{2})-[^/]*$#', $url, $match) !== 1) {
+        if (preg_match('#/(\d{4})(\d{2})(\d{2})-[^/]*$#', $url, $match) !== 1
+            && preg_match('#-(\d{4})(\d{2})(\d{2})\d{6}$#', $url, $match) !== 1) {
             return null;
         }
 

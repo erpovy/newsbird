@@ -152,6 +152,17 @@ class ListingPagesTest extends TestCase
         $this->assertFalse($item->needs_details);
     }
 
+    public function test_a_link_ending_in_a_timestamp_takes_that_day(): void
+    {
+        $this->source()->update(['listing_pattern' => '#^https://www\\.ornek\\.gov\\.tr/Haber/[^/?]+-\\d{14}$#']);
+        $this->travelTo(now()->setDate(2026, 12, 11));
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<a href="/Haber/meclis-baskani-sam-da-20261210171549">Meclis Başkanı Şam\'da Suriye Halk Meclisi Başkanı ile görüştü</a>')]);
+
+        app(ListingPages::class)->ingest();
+
+        $this->assertSame('2026-12-10', FeedItem::sole()->published_at->toDateString());
+    }
+
     public function test_a_list_with_dates_skips_its_undated_links_as_menu_links(): void
     {
         $this->source();
@@ -293,6 +304,7 @@ class ListingPagesTest extends TestCase
         (require database_path('migrations/2026_12_10_170000_add_government_listing_sources.php'))->up();
         (require database_path('migrations/2026_12_11_100000_add_more_government_listing_sources.php'))->up();
         (require database_path('migrations/2026_12_11_120000_add_regulator_news_sources.php'))->up();
+        (require database_path('migrations/2026_12_11_130000_add_tbmm_and_tuik_news_sources.php'))->up();
         $source = Source::where('domain', $domain)->sole();
 
         $this->assertMatchesRegularExpression($source->listing_pattern, $article);
@@ -326,6 +338,8 @@ class ListingPagesTest extends TestCase
             'competition authority' => ['rekabet.gov.tr', 'https://www.rekabet.gov.tr/tr/Duyurular/unilever-sanayi-ve-ticaret-turk-as-basak-1b6d56969ff4f111a672005056854155', 'https://www.rekabet.gov.tr/tr/Sayfa/iletisim'],
             'capital markets board' => ['spk.gov.tr', 'https://spk.gov.tr/duyurular/basin-duyurulari/2026/basin-duyurusu_01122026', 'https://spk.gov.tr/duyurular/basin-duyurulari/2026'],
             'education' => ['meb.gov.tr', 'https://www.meb.gov.tr/bakan-tekin-tivi6-canli-yayininda-sorulari-yanitladi/haber/42777/tr', 'https://www.meb.gov.tr/basin-aciklamasi/haber/42120/tr'],
+            'parliament' => ['tbmm.gov.tr', 'https://www.tbmm.gov.tr/Haber/tbmm-baskani-kurtulmus-suriye-de-20261211111457', 'https://www.tbmm.gov.tr/teskilat-semasi'],
+            'statistics' => ['tuik.gov.tr', 'https://www.tuik.gov.tr/Kurumsal/Haber_Detay?id=20287', 'https://www.tuik.gov.tr/Kurumsal/Meta_Veri_Nedir'],
             'court of cassation' => ['yargitay.gov.tr', 'https://www.yargitay.gov.tr/sayfa/yargitay-baskani-sayin-omer-kerkezin-10-kasim-ataturku-anma-mesaji/2470', 'https://www.yargitay.gov.tr/sayfa/iletisim/78'],
         ];
     }
