@@ -157,7 +157,7 @@ class SitemapArchive
         $items->loadMissing('source');
 
         $responses = Http::pool(fn (Pool $pool): array => $items->map(
-            fn (FeedItem $item) => $pool->withUserAgent(NewsSearch::USER_AGENT)->timeout(self::PAGE_TIMEOUT_SECONDS)->get($item->url),
+            fn (FeedItem $item) => $pool->withUserAgent(NewsSearch::USER_AGENT)->withOptions(['verify' => TrustedCertificates::bundle()])->timeout(self::PAGE_TIMEOUT_SECONDS)->get($item->url),
         )->all(), concurrency: self::PAGE_CONCURRENCY);
 
         foreach ($items as $index => $item) {

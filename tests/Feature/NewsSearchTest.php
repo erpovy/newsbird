@@ -115,6 +115,23 @@ class NewsSearchTest extends TestCase
         $this->assertCount(0, $search->search('emre', now()->subDay()));
     }
 
+    public function test_reads_an_atom_feed_dated_in_turkish(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-11 10:00:00'));
+        Source::factory()->create(['domain' => 'tcmb.gov.tr', 'feed_url' => 'https://www.tcmb.gov.tr/rss']);
+
+        Http::fake(['www.tcmb.gov.tr/*' => Http::response(
+            '<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><entry>'
+            .'<title type="text"><![CDATA[Para Politikası Kurulu Toplantı Özeti Hakkında Basın Duyurusu]]></title>'
+            .'<link rel="alternate" type="text/html" href="https://www.tcmb.gov.tr/duyurular/basin/2026/duy2026-50"></link>'
+            .'<published>10 Ara 2026 14:00:00</published></entry></feed>',
+        )]);
+
+        $this->assertSame(1, app(NewsSearch::class)->ingestFeeds());
+
+        $this->assertSame('2026-12-10 14:00:00', FeedItem::sole()->published_at->format('Y-m-d H:i:s'));
+    }
+
     public function test_local_time_mislabelled_as_gmt_is_read_as_app_time(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-09 15:30:00', 'UTC'));

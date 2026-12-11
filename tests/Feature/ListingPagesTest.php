@@ -86,6 +86,17 @@ class ListingPagesTest extends TestCase
         $this->assertFalse(FeedItem::sole()->date_is_estimate);
     }
 
+    public function test_reads_a_date_with_a_short_month_name(): void
+    {
+        $this->source();
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<a href="/haberler/410/1/duyuru"><div>02 Ara 2026</div><div>Sermaye piyasasında yeni düzenlemelere ilişkin basın duyurusu</div></a>'
+            .'<a href="/haberler/410/2/mayis"><div>5 May. 2026</div><div>Mayıs ayı fon verilerine ilişkin basın duyurusu</div></a>')]);
+
+        app(ListingPages::class)->ingest();
+
+        $this->assertSame(['2026-05-05', '2026-12-02'], FeedItem::orderBy('published_at')->get()->map(fn (FeedItem $item): string => $item->published_at->toDateString())->all());
+    }
+
     public function test_a_label_every_link_shares_gives_way_to_the_heading_of_its_card(): void
     {
         $this->source();
@@ -100,6 +111,21 @@ class ListingPagesTest extends TestCase
         ], FeedItem::orderBy('url')->get()->mapWithKeys(fn (FeedItem $item): array => [basename($item->url) => [$item->title, $item->published_at->toDateString()]])->sortKeys()->all());
     }
 
+    public function test_a_label_link_takes_its_title_and_date_from_the_table_around_it(): void
+    {
+        $this->source();
+        $this->travelTo(now()->setDate(2026, 12, 10));
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<a href="/haberler/410/1/kurul" style="color:black"><table><tbody><tr><td class="tablotitle">Kurumumuz ile üniversite iş birliğiyle 16 Aralık 2026 Çarşamba günü çalıştay düzenlenecek</td><td>08.12.2026</td></tr><tr><td>...</td></tr><tr><td><a href="/haberler/410/1/kurul">Detay</a></td></tr></tbody></table></a><a href="/haberler/410/2/unilever" style="color:black"><table><tbody><tr><td class="tablotitle">Unilever hakkında yürütülen soruşturma sözlü savunma toplantısı</td><td>05.12.2026</td></tr><tr><td>...</td></tr><tr><td><a href="/haberler/410/2/unilever">Detay</a></td></tr></tbody></table></a><a href="/haberler/410/3/sanayi" style="color:black"><table><tbody><tr><td class="tablotitle">Sanayi sektöründe rekabet ihlali iddiasına ilişkin karar açıklandı</td><td>01.12.2026</td></tr><tr><td>...</td></tr><tr><td><a href="/haberler/410/3/sanayi">Detay</a></td></tr></tbody></table></a>')]);
+
+        app(ListingPages::class)->ingest();
+
+        $this->assertSame([
+            'kurul' => ['Kurumumuz ile üniversite iş birliğiyle 16 Aralık 2026 Çarşamba günü çalıştay düzenlenecek', '2026-12-08'],
+            'sanayi' => ['Sanayi sektöründe rekabet ihlali iddiasına ilişkin karar açıklandı', '2026-12-01'],
+            'unilever' => ['Unilever hakkında yürütülen soruşturma sözlü savunma toplantısı', '2026-12-05'],
+        ], FeedItem::get()->mapWithKeys(fn (FeedItem $item): array => [basename($item->url) => [$item->title, $item->published_at->toDateString()]])->sortKeys()->all());
+    }
+
     public function test_a_date_after_today_is_not_taken_as_the_list_date(): void
     {
         $this->source();
@@ -110,6 +136,20 @@ class ListingPagesTest extends TestCase
         app(ListingPages::class)->ingest();
 
         $this->assertSame(['bakan'], FeedItem::get()->map(fn (FeedItem $item): string => basename($item->url))->all());
+    }
+
+    public function test_a_link_without_a_listed_date_takes_the_day_its_address_names(): void
+    {
+        $this->source();
+        $this->travelTo(now()->setDate(2026, 12, 10));
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<a href="/haberler/2026/12/20261208-1.htm">Cumhurbaşkanı Kararı ile bazı atamalar yapıldı</a>')]);
+
+        app(ListingPages::class)->ingest();
+
+        $item = FeedItem::sole();
+        $this->assertSame('2026-12-08', $item->published_at->toDateString());
+        $this->assertFalse($item->date_is_estimate);
+        $this->assertFalse($item->needs_details);
     }
 
     public function test_a_list_with_dates_skips_its_undated_links_as_menu_links(): void
@@ -169,6 +209,19 @@ class ListingPagesTest extends TestCase
         $this->assertSame([$kept->id], FeedItem::pluck('id')->all());
     }
 
+    public function test_migration_dates_resmigazete_links_by_their_address(): void
+    {
+        $gazette = Source::factory()->create(['domain' => 'resmigazete.gov.tr', 'listing_url' => 'https://www.resmigazete.gov.tr/']);
+        $item = $this->item($gazette, 'https://www.resmigazete.gov.tr/eskiler/2026/12/20261205-3.htm', isEstimate: true);
+        $other = $this->item($this->source(), 'https://www.ornek.gov.tr/haberler/2026/12/20261205-3.htm', isEstimate: true);
+
+        (require database_path('migrations/2026_12_11_110000_date_resmigazete_items_by_address.php'))->up();
+
+        $this->assertSame('2026-12-05', $item->fresh()->published_at->toDateString());
+        $this->assertFalse($item->fresh()->date_is_estimate);
+        $this->assertTrue($other->fresh()->date_is_estimate);
+    }
+
     public function test_reads_pages_sent_in_the_turkish_windows_charset(): void
     {
         $this->source();
@@ -211,6 +264,18 @@ class ListingPagesTest extends TestCase
             ->assertSee('1 kez başarısız');
     }
 
+    public function test_a_list_filed_by_year_is_read_from_this_years_page(): void
+    {
+        $this->source()->update(['listing_url' => 'https://www.ornek.gov.tr/haberler/{year}', 'listing_pattern' => '#^https://www\\.ornek\\.gov\\.tr/haberler/\\d{4}/[^/]+$#']);
+        $this->travelTo(now()->setDate(2027, 1, 5));
+        Http::fake(['www.ornek.gov.tr/*' => Http::response('<a href="2027/yeni-yil-duyurusu">Yeni yılda yürürlüğe giren düzenlemelere ilişkin duyuru 04.01.2027</a>')]);
+
+        app(ListingPages::class)->ingest();
+
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://www.ornek.gov.tr/haberler/2027');
+        $this->assertSame('https://www.ornek.gov.tr/haberler/2027/yeni-yil-duyurusu', FeedItem::sole()->url);
+    }
+
     public function test_an_empty_listing_marks_the_source_failed_instead_of_stopping_the_run(): void
     {
         $source = $this->source();
@@ -227,6 +292,7 @@ class ListingPagesTest extends TestCase
         Source::factory()->create(['domain' => 'aa.com.tr']);
         (require database_path('migrations/2026_12_10_170000_add_government_listing_sources.php'))->up();
         (require database_path('migrations/2026_12_11_100000_add_more_government_listing_sources.php'))->up();
+        (require database_path('migrations/2026_12_11_120000_add_regulator_news_sources.php'))->up();
         $source = Source::where('domain', $domain)->sole();
 
         $this->assertMatchesRegularExpression($source->listing_pattern, $article);
@@ -256,6 +322,10 @@ class ListingPagesTest extends TestCase
             'interior' => ['icisleri.gov.tr', 'https://www.icisleri.gov.tr/afad-gozetiminde-jandarma-personeli-eskisehirde-karli-havada-enkaz-tatbikati-yapti', 'https://www.icisleri.gov.tr/haberler-yeni'],
             'agriculture' => ['tarimorman.gov.tr', 'https://www.tarimorman.gov.tr/Haber/7444/Turkiyenin-Su-Yonetimi-Vizyonu-Bm-Su-Konferansinda-Uluslararasi-Paydaslarla-Paylasildi', 'https://www.tarimorman.gov.tr/Sayfalar/Detay.aspx?SayfaId=62'],
             'trade' => ['ticaret.gov.tr', 'https://ticaret.gov.tr/haberler/tapuda-yeni-donem-basliyor', 'https://ticaret.gov.tr/haberler'],
+            'banking regulator' => ['bddk.gov.tr', 'https://www.bddk.gov.tr/Duyuru/Detay/4319', 'https://www.bddk.gov.tr/Duyuru/Liste/39'],
+            'competition authority' => ['rekabet.gov.tr', 'https://www.rekabet.gov.tr/tr/Duyurular/unilever-sanayi-ve-ticaret-turk-as-basak-1b6d56969ff4f111a672005056854155', 'https://www.rekabet.gov.tr/tr/Sayfa/iletisim'],
+            'capital markets board' => ['spk.gov.tr', 'https://spk.gov.tr/duyurular/basin-duyurulari/2026/basin-duyurusu_01122026', 'https://spk.gov.tr/duyurular/basin-duyurulari/2026'],
+            'education' => ['meb.gov.tr', 'https://www.meb.gov.tr/bakan-tekin-tivi6-canli-yayininda-sorulari-yanitladi/haber/42777/tr', 'https://www.meb.gov.tr/basin-aciklamasi/haber/42120/tr'],
             'court of cassation' => ['yargitay.gov.tr', 'https://www.yargitay.gov.tr/sayfa/yargitay-baskani-sayin-omer-kerkezin-10-kasim-ataturku-anma-mesaji/2470', 'https://www.yargitay.gov.tr/sayfa/iletisim/78'],
         ];
     }

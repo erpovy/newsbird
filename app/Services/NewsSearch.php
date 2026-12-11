@@ -6,6 +6,7 @@ use App\Models\FeedItem;
 use App\Models\Source;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
@@ -411,7 +412,7 @@ class NewsSearch
 
         try {
             // Convert to app timezone: Eloquent stores the wall-clock time as-is.
-            $publishedAt = CarbonImmutable::parse($date)->setTimezone(config('app.timezone'));
+            $publishedAt = self::feedDate($date)->setTimezone(config('app.timezone'));
 
             // Some feeds (CNN Türk) label local Istanbul time as GMT; a future date means its wall clock is local.
             if ($publishedAt->greaterThan(now()->addMinutes(self::FUTURE_DATE_TOLERANCE_MINUTES))) {
@@ -427,6 +428,18 @@ class NewsSearch
             'source_name' => $source->name,
             'published_at' => $publishedAt,
         ];
+    }
+
+    /**
+     * A feed date in English, or in Turkish as TCMB writes it ("10 Ara 2026 14:00:00").
+     */
+    private static function feedDate(string $date): CarbonImmutable
+    {
+        try {
+            return CarbonImmutable::parse($date);
+        } catch (InvalidFormatException) {
+            return CarbonImmutable::parseFromLocale($date, 'tr');
+        }
     }
 
     /**

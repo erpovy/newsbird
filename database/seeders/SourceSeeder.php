@@ -64,5 +64,11 @@ class SourceSeeder extends Seeder
         foreach ([...$governmentSites::SOURCES, ...$moreGovernmentSites::SOURCES] as $source) {
             Source::updateOrCreate(['domain' => $source['domain']], [...$source, 'feed_url' => null, 'crawl_sitemaps' => false]);
         }
+
+        $regulators = require database_path('migrations/2026_12_11_120000_add_regulator_news_sources.php');
+
+        foreach ($regulators::SOURCES as $source) {
+            Source::updateOrCreate(['domain' => $source['domain']], [...$source, 'crawl_sitemaps' => false]);
+        }
     }
 }

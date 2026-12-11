@@ -42,7 +42,7 @@ class ListingPages
     /**
      * How many elements above a link may hold its date, as long as they hold no other link.
      */
-    private const DATE_LEVELS = 2;
+    private const DATE_LEVELS = 3;
 
     /**
      * A link text shared by this many links is a label, not a title.
@@ -51,7 +51,12 @@ class ListingPages
 
     private const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 
-    private const DATE = '(?:\d{1,2}([.\/ ])\d{1,2}\1\d{4}|\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+\d{4})';
+    /**
+     * Month names cut to three letters, as SPK lists its dates ("02 Ara 2026").
+     */
+    private const SHORT_MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+
+    private const DATE = '(?:\d{1,2}([.\/ ])\d{1,2}\1\d{4}|\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık|Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara)\.?\s+\d{4})';
 
     /**
      * Read every active source's list page and store article links not seen before. Returns how many were added.
@@ -61,7 +66,7 @@ class ListingPages
         $sources = Source::active()->whereNotNull('listing_url')->whereNotNull('listing_pattern')->get()->values();
 
         $responses = Http::pool(fn (Pool $pool): array => $sources->map(
-            fn (Source $source) => $pool->withUserAgent(NewsSearch::USER_AGENT)->timeout(self::TIMEOUT_SECONDS)->get((string) $source->listing_url),
+            fn (Source $source) => $pool->withUserAgent(NewsSearch::USER_AGENT)->withOptions(['verify' => TrustedCertificates::bundle()])->timeout(self::TIMEOUT_SECONDS)->get(self::listingUrl($source)),
         )->all(), concurrency: self::CONCURRENCY);
 
         $added = 0;
@@ -70,7 +75,7 @@ class ListingPages
             $response = $responses[$index] ?? null;
 
             if (! $response instanceof Response || $response->failed()) {
-                Log::warning('News list page request failed', ['url' => $source->listing_url]);
+                Log::warning('News list page request failed', ['url' => self::listingUrl($source)]);
                 $source->markFeedFailed(match (true) {
                     $response instanceof Response => 'HTTP '.$response->status(),
                     $response instanceof Throwable => $response->getMessage(),
@@ -92,9 +97,17 @@ class ListingPages
         return $added;
     }
 
+    /**
+     * The list page to read; "{year}" stands for this year's page, as SPK files its press releases by year.
+     */
+    private static function listingUrl(Source $source): string
+    {
+        return str_replace('{year}', (string) now()->year, (string) $source->listing_url);
+    }
+
     private function store(Source $source, string $html): int
     {
-        $links = self::articleLinks($html, (string) $source->listing_url, (string) $source->listing_pattern);
+        $links = self::articleLinks($html, self::listingUrl($source), (string) $source->listing_pattern);
 
         if ($links === []) {
             $source->markFeedFailed('Liste sayfasında haber yok');
@@ -152,9 +165,9 @@ class ListingPages
             }
 
             // The same article is often linked twice (picture and headline); the first link with a title (or date) wins.
-            $anchors[$url] ??= $anchor;
+            $anchors[$url][] = $anchor;
             $titles[$url] ??= self::linkTitle($anchor, $xpath);
-            $dates[$url] ??= self::linkDate($anchor);
+            $dates[$url] ??= self::linkDate($anchor) ?? self::urlDate($url);
         }
 
         // A text many links share is a label ("Haber detayı için tıklayın."); the card's own heading holds the title.
@@ -162,7 +175,13 @@ class ListingPages
 
         foreach ($titles as $url => $title) {
             if ($title === null || $uses[$title] >= self::LABEL_LINKS) {
-                $titles[$url] = self::headingTitle($anchors[$url], $xpath) ?? ($title !== null && $uses[$title] < self::LABEL_LINKS ? $title : null);
+                $heading = null;
+
+                foreach ($anchors[$url] as $anchor) {
+                    $heading ??= self::headingTitle($anchor, $xpath);
+                }
+
+                $titles[$url] = $heading ?? ($title !== null && $uses[$title] < self::LABEL_LINKS ? $title : null);
             }
         }
 
@@ -188,8 +207,17 @@ class ListingPages
         $node = $anchor;
 
         for ($level = 0; $level <= self::DATE_LEVELS; $level++) {
-            if (preg_match('/'.self::DATE.'/u', html_entity_decode($node->textContent, ENT_QUOTES | ENT_HTML5), $match) === 1) {
-                return self::parseDate($match[0]);
+            preg_match_all('/'.self::DATE.'/u', html_entity_decode($node->textContent, ENT_QUOTES | ENT_HTML5), $matches);
+
+            // A later day in a title ("16 Aralık'ta düzenlenecek") is passed over for the list's own date.
+            foreach ($matches[0] as $text) {
+                if (($date = self::parseDate($text)) !== null) {
+                    return $date;
+                }
+            }
+
+            if ($matches[0] !== []) {
+                return null;
             }
 
             $node = $node->parentNode;
@@ -218,12 +246,25 @@ class ListingPages
 
             $heading = $xpath->query('.//h1|.//h2|.//h3|.//h4|.//h5|.//h6', $node)?->item(0);
 
-            if ($heading instanceof DOMElement) {
-                return self::linkTitle($heading, $xpath);
+            // Without a heading the first long text of the block is the title (Rekabet Kurumu's tables).
+            if (($title = self::linkTitle($heading instanceof DOMElement ? $heading : $node, $xpath)) !== null) {
+                return $title;
             }
         }
 
         return null;
+    }
+
+    /**
+     * The day an address names as "20261208-1.htm", as Resmî Gazete files its issues.
+     */
+    private static function urlDate(string $url): ?CarbonImmutable
+    {
+        if (preg_match('#/(\d{4})(\d{2})(\d{2})-[^/]*$#', $url, $match) !== 1) {
+            return null;
+        }
+
+        return self::parseDate("{$match[3]}.{$match[2]}.{$match[1]}");
     }
 
     private static function linkCount(DOMElement $element): int
@@ -247,7 +288,9 @@ class ListingPages
      */
     private static function parseDate(string $text): ?CarbonImmutable
     {
-        $text = str_replace(self::MONTHS, array_map(fn (int $month): string => ".{$month}.", range(1, 12)), $text);
+        $numbers = array_map(fn (int $month): string => ".{$month}.", range(1, 12));
+        // Full names first, so "Mart" is not read as "Mar" with a stray "t".
+        $text = str_replace(self::SHORT_MONTHS, $numbers, str_replace(self::MONTHS, $numbers, $text));
         $parts = preg_split('/[\s.\/]+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
         if (count($parts) !== 3 || ! checkdate((int) $parts[1], (int) $parts[0], (int) $parts[2])) {
@@ -302,7 +345,7 @@ class ListingPages
 
         $urls = array_keys($cut);
         $responses = Http::pool(fn (Pool $pool): array => array_map(
-            fn (string $url) => $pool->withUserAgent(NewsSearch::USER_AGENT)->timeout(self::TIMEOUT_SECONDS)->get($url),
+            fn (string $url) => $pool->withUserAgent(NewsSearch::USER_AGENT)->withOptions(['verify' => TrustedCertificates::bundle()])->timeout(self::TIMEOUT_SECONDS)->get($url),
             $urls,
         ), concurrency: self::CONCURRENCY);
 
